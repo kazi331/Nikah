@@ -19,30 +19,44 @@ export const BiodataSectionCard: React.FC<BiodataSectionCardProps> = ({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="border-b border-[#EFE9DF] py-4 last:border-b-0">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        className="flex min-h-[44px] w-full items-start gap-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] rounded-xl"
-      >
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F7F4EF] text-[#762F43]">
+    <section className="border-b border-[#EFE9DF] py-3.5 last:border-b-0">
+      <div className="flex items-start gap-3.5">
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-label={title}
+          className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F7F4EF] text-[#762F43] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43]"
+        >
           {icon}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold text-[#30242A]">{title}</span>
-          {!open && summary && (
-            <span className="mt-0.5 block truncate text-xs text-[#81767A]">{summary}</span>
-          )}
-        </span>
-        <ChevronDown
-          className={`mt-2 h-4.5 w-4.5 shrink-0 text-[#81767A] transition-transform duration-200 ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
+        </button>
 
-      {open && <div className="mt-3 pl-[50px] pr-1 text-sm text-[#4A3D43]">{children}</div>}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            className="flex w-full items-center justify-between gap-2 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] rounded-lg"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold leading-snug text-[#30242A]">
+                {title}
+              </span>
+              {!open && summary && (
+                <span className="mt-0.5 block truncate text-xs text-[#81767A]">
+                  {summary}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              className={`h-4.5 w-4.5 shrink-0 text-[#81767A] transition-transform duration-200 ${
+                open ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {open && <div className="mt-1 pr-1 text-sm text-[#4A3D43]">{children}</div>}
+        </div>
+      </div>
     </section>
   );
 };
