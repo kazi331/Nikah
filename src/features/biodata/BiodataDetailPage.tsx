@@ -15,6 +15,7 @@ import {
   MoreVertical,
   Moon,
   Phone,
+  Share2,
   ShieldAlert,
   Sparkles,
   User,
@@ -102,6 +103,42 @@ export const BiodataDetailPage: React.FC = () => {
     navigate(`/messages?chat=${convId}`);
   };
 
+  const handleShareBiodata = async () => {
+    setMenuOpen(false);
+    const shareUrl = window.location.href;
+    const shareText = `${displayName}, ${formatNum(profile.age)} (${profile.code}) — ${localize(
+      profile.currentLocation
+    )} | ${t.biodata.shareTitle}`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${displayName} — ${t.biodata.shareTitle}`,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      showToast(t.biodata.shareCopied, 'success');
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = `${shareText}\n${shareUrl}`;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      showToast(t.biodata.shareCopied, 'success');
+    }
+  };
+
   const handleConfirmBlock = () => {
     blockProfile(profile.id);
     setBlockConfirmOpen(false);
@@ -133,6 +170,14 @@ export const BiodataDetailPage: React.FC = () => {
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-12 z-30 w-60 overflow-hidden rounded-2xl border border-[#E8E0D6] bg-white py-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={handleShareBiodata}
+                className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#30242A] hover:bg-[#FAF7F2]"
+              >
+                <Share2 className="h-4 w-4 text-[#762F43]" />
+                <span>{t.biodata.shareBiodata}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -215,6 +260,14 @@ export const BiodataDetailPage: React.FC = () => {
                   <div className="absolute right-0 top-12 z-30 w-56 overflow-hidden rounded-2xl border border-[#E8E0D6] bg-white py-1.5 shadow-xl">
                     <button
                       type="button"
+                      onClick={handleShareBiodata}
+                      className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#30242A] hover:bg-[#FAF7F2]"
+                    >
+                      <Share2 className="h-4 w-4 text-[#762F43]" />
+                      <span>{t.biodata.shareBiodata}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setMenuOpen(false);
                         setReportOpen(true);
@@ -294,14 +347,14 @@ export const BiodataDetailPage: React.FC = () => {
         <div className="relative z-10 -mt-5 rounded-t-[28px] border-t border-[#E8E0D6] bg-white px-5 pb-28 pt-6 sm:px-7 lg:col-span-7 lg:mt-0 lg:rounded-3xl lg:border lg:p-7">
           {/* Identity Header */}
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-editorial text-2xl font-semibold text-[#30242A] sm:text-3xl">
                 {displayName},{' '}
                 <span className="tabular-nums font-sans font-semibold">
                   {formatNum(profile.age)}
                 </span>
               </h1>
-              <VerificationBadge verification={profile.verification} variant="inline" />
+              <VerificationBadge verification={profile.verification} variant="icon" />
             </div>
 
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#6E6166]">

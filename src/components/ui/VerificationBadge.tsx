@@ -1,28 +1,47 @@
 import React from 'react';
-import { CheckCircle2, FileCheck2, PhoneCall, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, FileCheck2, PhoneCall, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { VerificationStatus } from '../../types';
 
 export interface VerificationBadgeProps {
   verification: VerificationStatus;
-  variant?: 'overlay' | 'inline' | 'detailed';
+  variant?: 'overlay' | 'inline' | 'icon' | 'detailed';
+  className?: string;
 }
 
 export const VerificationBadge: React.FC<VerificationBadgeProps> = ({
   verification,
   variant = 'inline',
+  className = '',
 }) => {
   const { t } = useLanguage();
 
+  const statusTooltip = verification.identityVerified
+    ? t.common.identityVerified
+    : t.common.biodataReviewed;
+
+  if (variant === 'icon') {
+    if (!verification.identityVerified && !verification.biodataReviewed) return null;
+    return (
+      <span
+        title={statusTooltip}
+        aria-label={statusTooltip}
+        className={`inline-flex shrink-0 items-center justify-center text-[#3D7A52] ${className}`}
+      >
+        <BadgeCheck className="h-5 w-5 fill-[#ECF2ED] stroke-[#3D7A52] stroke-[2]" />
+      </span>
+    );
+  }
+
   if (variant === 'overlay') {
     if (!verification.identityVerified && !verification.biodataReviewed) return null;
-    const label = verification.identityVerified
-      ? t.common.identityVerified
-      : t.common.biodataReviewed;
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/92 px-3 py-1 text-xs font-semibold text-[#3C6046] shadow-sm backdrop-blur-sm">
+      <span
+        title={statusTooltip}
+        className={`inline-flex items-center gap-1.5 rounded-full bg-white/92 px-3 py-1 text-xs font-semibold text-[#3C6046] shadow-sm backdrop-blur-sm ${className}`}
+      >
         <CheckCircle2 className="h-3.5 w-3.5 text-[#4A6D53]" />
-        <span>{label}</span>
+        <span>{t.common.verified}</span>
       </span>
     );
   }
@@ -30,13 +49,12 @@ export const VerificationBadge: React.FC<VerificationBadgeProps> = ({
   if (variant === 'inline') {
     if (!verification.identityVerified && !verification.biodataReviewed) return null;
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4A6D53]">
-        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-        <span>
-          {verification.identityVerified
-            ? t.common.identityVerified
-            : t.common.biodataReviewed}
-        </span>
+      <span
+        title={statusTooltip}
+        className={`inline-flex items-center gap-1 rounded-full bg-[#ECF2ED] px-2.5 py-0.5 text-xs font-semibold text-[#3C6046] ${className}`}
+      >
+        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-[#3D7A52]" />
+        <span>{t.common.verified}</span>
       </span>
     );
   }

@@ -116,8 +116,8 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
         )}
 
         {/* Top overlay controls */}
-        <div className="absolute inset-x-3.5 top-3.5 flex items-start justify-between gap-2">
-          <VerificationBadge verification={profile.verification} variant="overlay" />
+        <div className="absolute inset-x-3.5 top-3.5 flex items-start justify-end sm:justify-between gap-2">
+         
           <button
             type="button"
             onClick={handleShortlist}
@@ -141,7 +141,7 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
             <button
               type="button"
               onClick={openProfile}
-              className="text-left focus-visible:outline-none focus-visible:underline"
+              className="flex max-w-full items-center gap-1.5 text-left focus-visible:outline-none focus-visible:underline"
             >
               <h3 className="truncate font-editorial text-xl font-semibold text-[#30242A] sm:text-[22px]">
                 {displayName},{' '}
@@ -149,13 +149,18 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
                   {formatNum(profile.age)}
                 </span>
               </h3>
+              <VerificationBadge
+                verification={profile.verification}
+                variant="icon"
+                className="sm:hidden"
+              />
             </button>
             <div className="mt-1 flex items-center gap-1.5 text-xs text-[#81767A] sm:text-sm">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-[#762F43]" />
               <span className="truncate">{localize(profile.currentLocation)}</span>
             </div>
           </div>
-          <span className="tabular-nums shrink-0 text-[11px] font-medium text-[#81767A]">
+          <span className="tabular-nums shrink-0 text-[11px] font-medium text-[#81767A] hidden md:block">
             {profile.code}
           </span>
         </div>
