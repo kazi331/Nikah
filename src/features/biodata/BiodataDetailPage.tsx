@@ -344,7 +344,7 @@ export const BiodataDetailPage: React.FC = () => {
         </div>
 
         {/* Biodata Details Editorial Sheet */}
-        <div className="relative z-10 -mt-5 rounded-t-[28px] border-t border-[#E8E0D6] bg-white px-5 pb-28 pt-6 sm:px-7 lg:col-span-7 lg:mt-0 lg:rounded-3xl lg:border lg:p-7">
+        <div className="relative z-10 -mt-5 rounded-t-[28px] border-t border-[#E8E0D6] bg-white px-5 pb-detail-clearance pt-6 sm:px-7 lg:col-span-7 lg:mt-0 lg:rounded-3xl lg:border lg:p-7">
           {/* Identity Header */}
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -592,8 +592,8 @@ export const BiodataDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Sticky Bottom Action Bar (matches Screen 4, respects 15% cap) */}
-      <div className="fixed bottom-16 left-0 right-0 z-30 border-t border-[#E8E0D6] bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
+      {/* Mobile Sticky Bottom Action Bar (anchored above safe-area BottomNav) */}
+      <div className="fixed left-0 right-0 z-40 bottom-above-nav transform-gpu border-t border-[#E8E0D6] bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
         <div className="mx-auto grid max-w-lg grid-cols-2 gap-3">
           <Button
             variant={isShortlisted ? 'soft' : 'secondary'}

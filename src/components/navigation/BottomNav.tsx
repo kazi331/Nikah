@@ -21,7 +21,7 @@ export const BottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Primary mobile navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#E8E0D6] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 transform-gpu border-t border-[#E8E0D6] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1">
         {items.map(({ to, label, icon: Icon, badge }) => (

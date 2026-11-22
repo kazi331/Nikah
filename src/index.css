@@ -41,12 +41,26 @@ html[data-lang="bn"] .font-editorial {
   font-variant-numeric: tabular-nums;
 }
 
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+:root {
+  --bottom-nav-height: calc(4rem + max(0.5rem, env(safe-area-inset-bottom, 0px)));
 }
 
-.pt-safe {
-  padding-top: env(safe-area-inset-top);
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .bottom-above-nav {
+    bottom: var(--bottom-nav-height);
+  }
+
+  .pb-detail-clearance {
+    padding-bottom: calc(var(--bottom-nav-height) + 5.75rem);
+  }
 }
 
 /* Custom subtle scrollbars */
