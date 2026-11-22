@@ -1,0 +1,6 @@
+{
+  "name": "NIKAH — Bangladeshi Matrimony",
+  "description": "A refined, trustworthy, bilingual Bangladeshi matrimony platform designed for brides, grooms, parents, and guardians.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,24 @@
+:root {
+  --nikah-burgundy: #762F43;
+  --nikah-burgundy-hover: #612436;
+  --nikah-burgundy-soft: #F6ECEF;
+  --nikah-plum: #38252F;
+  --nikah-ivory: #F7F4EF;
+  --nikah-ivory-deep: #EFE9DF;
+  --nikah-champagne: #D7B98E;
+  --nikah-champagne-soft: #F3E9DD;
+  --nikah-white: #FFFFFF;
+  --nikah-sage: #829184;
+  --nikah-sage-deep: #4A6D53;
+  --nikah-sage-soft: #ECF2ED;
+  --nikah-text-primary: #30242A;
+  --nikah-text-secondary: #81767A;
+  --nikah-border: #E8E0D6;
+  --nikah-border-strong: #D7CBC0;
+  --nikah-danger: #A63A3A;
+  --nikah-danger-soft: #FAEDED;
+
+  --font-serif-en: 'Playfair Display', Georgia, serif;
+  --font-sans-en: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans-bn: 'Hind Siliguri', 'Manrope', sans-serif;
+}
