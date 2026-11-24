@@ -16,20 +16,24 @@ export interface AuthPageProps {
 export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const navigate = useNavigate();
   const { t } = useLanguage();
-  const { loginWithPhone, loginAsDemoUser } = useAppState();
+  const { apiConnected, requestOtp, verifyOtpAndLogin, loginWithPhone, loginAsDemoUser } =
+    useAppState();
   const { showToast } = useToast();
 
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phoneDigits, setPhoneDigits] = useState('');
   const [phoneError, setPhoneError] = useState('');
+  const [devOtpCode, setDevOtpCode] = useState<string>('123456');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
   const [otpError, setOtpError] = useState('');
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  const cleanDigits = (raw: string) => raw.replace(/\D/g, '').replace(/^880/, '').replace(/^0/, '').slice(0, 10);
+  const cleanDigits = (raw: string) =>
+    raw.replace(/\D/g, '').replace(/^880/, '').replace(/^0/, '').slice(0, 10);
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = cleanDigits(phoneDigits);
     if (!/^1[3-9]\d{8}$/.test(cleaned)) {
@@ -37,6 +41,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
       return;
     }
     setPhoneError('');
+
+    if (apiConnected) {
+      setIsSubmitting(true);
+      try {
+        const res = await requestOtp(`+880${cleaned}`);
+        if (res.demoCode) {
+          setDevOtpCode(res.demoCode);
+        }
+        setStep('otp');
+        window.setTimeout(() => otpRefs.current[0]?.focus(), 60);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : t.auth.errors.invalidPhone;
+        setPhoneError(message);
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     setStep('otp');
     window.setTimeout(() => otpRefs.current[0]?.focus(), 60);
   };
@@ -59,11 +82,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   };
 
   const fillDemoCode = () => {
-    setOtp(['1', '2', '3', '4', '5', '6']);
+    setOtp(devOtpCode.padEnd(6, '0').slice(0, 6).split(''));
     setOtpError('');
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = otp.join('');
     if (code.length !== 6) {
@@ -72,6 +95,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
     }
     const cleaned = cleanDigits(phoneDigits);
     const formattedPhone = `+880 ${cleaned.slice(0, 4)} ${cleaned.slice(4, 7)} ${cleaned.slice(7)}`;
+
+    if (apiConnected) {
+      setIsSubmitting(true);
+      try {
+        const session = await verifyOtpAndLogin(`+880${cleaned}`, code);
+        if (session.onboardingCompleted) {
+          navigate('/home');
+        } else {
+          navigate('/onboarding/account-type');
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : t.auth.errors.invalidOtp;
+        setOtpError(message);
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     loginWithPhone(formattedPhone, mode === 'login');
     if (mode === 'login') {
       navigate('/home');
@@ -80,9 +122,33 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
     }
   };
 
-  const handleQuickDemo = () => {
-    loginAsDemoUser();
-    navigate('/home');
+  const handleResendOtp = async () => {
+    if (apiConnected) {
+      const cleaned = cleanDigits(phoneDigits);
+      try {
+        const res = await requestOtp(`+880${cleaned}`);
+        if (res.demoCode) {
+          setDevOtpCode(res.demoCode);
+        }
+        showToast(t.auth.resendSent, 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : t.auth.resendSent, 'error');
+      }
+      return;
+    }
+    showToast(t.auth.resendSent, 'info');
+  };
+
+  const handleQuickDemo = async () => {
+    setIsSubmitting(true);
+    try {
+      await loginAsDemoUser();
+      navigate('/home');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to sign in.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const formattedDisplay = (() => {
@@ -147,6 +213,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 variant="primary"
                 size="lg"
                 fullWidth
+                disabled={isSubmitting}
                 rightIcon={<ArrowRight className="h-4.5 w-4.5" />}
               >
                 {t.auth.sendOtp}
@@ -165,8 +232,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 <div>
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={handleQuickDemo}
-                    className="text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline"
+                    className="text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline disabled:opacity-60"
                   >
                     {t.auth.quickDemoLogin}
                   </button>
@@ -235,6 +303,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 variant="primary"
                 size="lg"
                 fullWidth
+                disabled={isSubmitting}
                 rightIcon={<CheckCircle2 className="h-4.5 w-4.5" />}
               >
                 {t.auth.verifyContinue}
@@ -250,8 +319,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => showToast(t.auth.resendSent, 'info')}
-                  className="text-[#762F43] hover:underline"
+                  disabled={isSubmitting}
+                  onClick={handleResendOtp}
+                  className="text-[#762F43] hover:underline disabled:opacity-60"
                 >
                   {t.auth.resendCode}
                 </button>

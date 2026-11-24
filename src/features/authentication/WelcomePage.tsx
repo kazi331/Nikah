@@ -8,15 +8,21 @@ import { NikahLogo } from '../../components/shared/NikahLogo';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
 import { PWAInstallButton } from '../../components/shared/PWAInstallButton';
 import { Button } from '../../components/ui/Button';
+import { useToast } from '../../components/ui/Toast';
 
 export const WelcomePage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useLanguage();
   const { loginAsDemoUser } = useAppState();
+  const { showToast } = useToast();
 
-  const handleQuickDemo = () => {
-    loginAsDemoUser();
-    navigate('/home');
+  const handleQuickDemo = async () => {
+    try {
+      await loginAsDemoUser();
+      navigate('/home');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to connect to server.', 'error');
+    }
   };
 
   return (

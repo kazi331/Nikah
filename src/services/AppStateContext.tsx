@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_USER_BIODATA,
   INITIAL_CONVERSATIONS,
@@ -7,9 +7,19 @@ import {
   MOCK_PROFILES,
 } from '../data/mockProfiles';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import {
+  ApiError,
+  buildWebSocketUrl,
+  clearAccessToken,
+  getAccessToken,
+  isApiConfigured,
+  setAccessToken,
+} from '../lib/apiClient';
+import { nikahApi, type AuthSessionResponse, type OtpRequestResponse } from './api/nikahApi';
 import type {
   AccountFor,
   BiodataProfile,
+  ChatMessage,
   Conversation,
   GuardianRelation,
   InterestRecord,
@@ -25,9 +35,14 @@ interface AuthState {
 }
 
 interface AppStateContextValue {
+  apiConnected: boolean;
+  isHydrating: boolean;
   auth: AuthState;
+  requestOtp: (phone: string) => Promise<OtpRequestResponse>;
+  verifyOtpAndLogin: (phone: string, code: string) => Promise<AuthSessionResponse>;
   loginWithPhone: (phone: string, existingAccount?: boolean) => void;
-  loginAsDemoUser: () => void;
+  loginAsDemoUser: () => Promise<void>;
+  refreshFromServer: () => Promise<void>;
   logout: () => void;
   completeOnboarding: () => void;
 
@@ -97,24 +112,26 @@ function computeCompletion(draft: UserBiodataDraft): number {
     Boolean(draft.photoUrl),
   ];
   const filled = checks.filter(Boolean).length;
-  // Return crisp percentages — default demo starts at ~75% or reflects actual filled fields
   const raw = Math.round((filled / checks.length) * 100);
-  // If user has untouched default draft, keep 75% to match editorial completion showcase unless edited
   return Math.min(100, Math.max(15, raw));
 }
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const apiConnected = isApiConfigured();
+  const [isHydrating, setIsHydrating] = useState(false);
+
   const [auth, setAuth] = useLocalStorage<AuthState>('nikah_auth_v1', {
     isAuthenticated: false,
     phone: '+880 1711 220 489',
     onboardingCompleted: false,
   });
 
+  const [profiles, setProfiles] = useState<BiodataProfile[]>(MOCK_PROFILES);
+
   const [userBiodata, setUserBiodata] = useLocalStorage<UserBiodataDraft>(
     'nikah_user_biodata_v1',
     {
       ...DEFAULT_USER_BIODATA,
-      // Leave 3 optional polish fields lightly editable so initial completion displays 75% until completed
       lifestyleNotes: '',
       religiousNotes: '',
       sscYear: '',
@@ -149,6 +166,176 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     INITIAL_NOTIFICATIONS
   );
 
+  const latestBiodataRef = useRef<UserBiodataDraft>(userBiodata);
+  latestBiodataRef.current = userBiodata;
+  const biodataSyncTimerRef = useRef<number | null>(null);
+  const convIdMapRef = useRef<Record<string, string>>({});
+
+  const refreshFromServer = useCallback(async () => {
+    if (!apiConnected || !getAccessToken()) return;
+    setIsHydrating(true);
+    try {
+      const data = await nikahApi.getBootstrap();
+      setAuth({
+        isAuthenticated: true,
+        phone: data.phone,
+        onboardingCompleted: data.onboardingCompleted,
+      });
+      setUserBiodata(data.userBiodata);
+      setPrivacy(data.privacy);
+      setProfiles(data.profiles);
+      setShortlistedIds(data.shortlistedIds);
+      setInterests(data.interests);
+      setConversations(data.conversations);
+      setBlockedIds(data.blockedIds);
+      setNotifications(data.notifications);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAccessToken();
+        setAuth((prev) => ({ ...prev, isAuthenticated: false }));
+      }
+    } finally {
+      setIsHydrating(false);
+    }
+  }, [
+    apiConnected,
+    setAuth,
+    setBlockedIds,
+    setConversations,
+    setInterests,
+    setNotifications,
+    setPrivacy,
+    setShortlistedIds,
+    setUserBiodata,
+  ]);
+
+  // Hydrate authenticated session on startup when FastAPI backend is configured
+  useEffect(() => {
+    if (!apiConnected) return;
+    if (auth.isAuthenticated) {
+      if (!getAccessToken()) {
+        setAuth((prev) => ({ ...prev, isAuthenticated: false }));
+        return;
+      }
+      void refreshFromServer();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiConnected]);
+
+  // Subscribe to FastAPI WebSocket for real-time incoming messages
+  useEffect(() => {
+    if (!apiConnected || !auth.isAuthenticated) return;
+    const token = getAccessToken();
+    if (!token) return;
+
+    const wsUrl = buildWebSocketUrl(`/ws/messages?token=${encodeURIComponent(token)}`);
+    if (!wsUrl) return;
+
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(wsUrl);
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data) as {
+            type?: string;
+            conversationId?: string;
+            message?: ChatMessage;
+          };
+          if (payload.type === 'new_message' && payload.conversationId && payload.message) {
+            const incoming = payload.message;
+            setConversations((prev) => {
+              const exists = prev.some((c) => c.id === payload.conversationId);
+              if (!exists) {
+                void refreshFromServer();
+                return prev;
+              }
+              return prev.map((conv) => {
+                if (conv.id !== payload.conversationId) return conv;
+                if (conv.messages.some((m) => m.id === incoming.id)) return conv;
+                return {
+                  ...conv,
+                  unreadCount: conv.unreadCount + 1,
+                  lastUpdated: incoming.timestamp,
+                  messages: [...conv.messages, incoming],
+                };
+              });
+            });
+          }
+        } catch {
+          // Ignore malformed frames
+        }
+      };
+    } catch {
+      // Ignore WebSocket startup errors
+    }
+
+    return () => {
+      if (socket && socket.readyState <= WebSocket.OPEN) {
+        socket.close();
+      }
+    };
+  }, [apiConnected, auth.isAuthenticated, refreshFromServer, setConversations]);
+
+  const scheduleBiodataSync = useCallback(
+    (nextDraft: UserBiodataDraft, immediate = false, onboardingCompleted?: boolean) => {
+      if (!apiConnected || !getAccessToken()) return;
+      if (biodataSyncTimerRef.current !== null) {
+        window.clearTimeout(biodataSyncTimerRef.current);
+        biodataSyncTimerRef.current = null;
+      }
+      const run = () => {
+        void nikahApi
+          .updateMyBiodata({
+            ...nextDraft,
+            ...(onboardingCompleted !== undefined ? { onboardingCompleted } : {}),
+          })
+          .catch(() => {
+            // Keep optimistic local draft if offline
+          });
+      };
+      if (immediate) {
+        run();
+      } else {
+        biodataSyncTimerRef.current = window.setTimeout(run, 600);
+      }
+    },
+    [apiConnected]
+  );
+
+  const requestOtp = async (phone: string): Promise<OtpRequestResponse> => {
+    if (apiConnected) {
+      return nikahApi.requestOtp(phone);
+    }
+    return { phone, expiresInSeconds: 300, demoCode: '123456' };
+  };
+
+  const verifyOtpAndLogin = async (phone: string, code: string): Promise<AuthSessionResponse> => {
+    if (apiConnected) {
+      const session = await nikahApi.verifyOtp(phone, code);
+      setAccessToken(session.accessToken);
+      setAuth({
+        isAuthenticated: true,
+        phone: session.phone,
+        onboardingCompleted: session.onboardingCompleted,
+      });
+      await refreshFromServer();
+      return session;
+    }
+    const existing = false;
+    setAuth({
+      isAuthenticated: true,
+      phone,
+      onboardingCompleted: existing,
+    });
+    return {
+      accessToken: 'local-demo-token',
+      tokenType: 'bearer',
+      userId: 'local-demo',
+      phone,
+      onboardingCompleted: existing,
+    };
+  };
+
   const loginWithPhone = (phone: string, existingAccount = false) => {
     setAuth({
       isAuthenticated: true,
@@ -157,7 +344,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const loginAsDemoUser = () => {
+  const loginAsDemoUser = async (): Promise<void> => {
+    if (apiConnected) {
+      const session = await nikahApi.demoLogin();
+      setAccessToken(session.accessToken);
+      setAuth({
+        isAuthenticated: true,
+        phone: session.phone,
+        onboardingCompleted: session.onboardingCompleted,
+      });
+      await refreshFromServer();
+      return;
+    }
+
     setAuth({
       isAuthenticated: true,
       phone: '+880 1711 220 489',
@@ -166,6 +365,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const logout = () => {
+    clearAccessToken();
     setAuth((prev) => ({
       ...prev,
       isAuthenticated: false,
@@ -178,23 +378,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isAuthenticated: true,
       onboardingCompleted: true,
     }));
+    scheduleBiodataSync(latestBiodataRef.current, true, true);
   };
 
   const updateUserBiodata = (patch: Partial<UserBiodataDraft>) => {
-    setUserBiodata((prev) => ({ ...prev, ...patch }));
+    setUserBiodata((prev) => {
+      const next = { ...prev, ...patch };
+      latestBiodataRef.current = next;
+      scheduleBiodataSync(next, false);
+      return next;
+    });
   };
 
   const setAccountType = (managedBy: AccountFor, guardianRelation?: GuardianRelation) => {
-    setUserBiodata((prev) => ({
-      ...prev,
+    updateUserBiodata({
       managedBy,
       guardianRelation: managedBy === 'someone_else' ? guardianRelation : undefined,
-    }));
+    });
   };
 
   const profileCompletionPercent = useMemo(() => {
     const score = computeCompletion(userBiodata);
-    // Keep clean 75% display when default demo fields are active
     if (
       !userBiodata.lifestyleNotes &&
       !userBiodata.religiousNotes &&
@@ -206,11 +410,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [userBiodata]);
 
   const visibleProfiles = useMemo(
-    () => MOCK_PROFILES.filter((p) => !blockedIds.includes(p.id)),
-    [blockedIds]
+    () => profiles.filter((p) => !blockedIds.includes(p.id)),
+    [profiles, blockedIds]
   );
 
-  const getProfileById = (id: string) => MOCK_PROFILES.find((p) => p.id === id);
+  const getProfileById = useCallback(
+    (id: string) => profiles.find((p) => p.id === id),
+    [profiles]
+  );
 
   const toggleShortlist = (profileId: string) => {
     let added = false;
@@ -222,6 +429,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       added = true;
       return [profileId, ...prev];
     });
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.toggleShortlist(profileId).catch(() => {
+        // Revert via refresh if backend rejects
+        void refreshFromServer();
+      });
+    }
     return added;
   };
 
@@ -229,11 +442,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     interests.find((item) => item.profileId === profileId);
 
   const sendInterest = (profileId: string, customNote?: string) => {
+    const tempId = `int-${Date.now()}`;
     setInterests((prev) => {
       const existing = prev.find((i) => i.profileId === profileId);
       if (existing) return prev;
       const next: InterestRecord = {
-        id: `int-${Date.now()}`,
+        id: tempId,
         profileId,
         status: 'sent',
         note: customNote
@@ -246,30 +460,58 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
       return [next, ...prev];
     });
+
+    if (apiConnected && getAccessToken()) {
+      void nikahApi
+        .sendInterest(profileId, customNote)
+        .then((created) => {
+          setInterests((prev) => prev.map((item) => (item.id === tempId ? created : item)));
+        })
+        .catch(() => {
+          void refreshFromServer();
+        });
+    }
   };
 
   const ensureConversationForProfile = (profileId: string): string => {
     const existing = conversations.find((c) => c.profileId === profileId);
     if (existing) return existing.id;
-    const newId = `conv-${Date.now()}`;
+    const tempId = `conv-${Date.now()}`;
     const newConv: Conversation = {
-      id: newId,
+      id: tempId,
       profileId,
       guardianIncluded: true,
       unreadCount: 0,
       lastUpdated: 'Just now',
-      messages: [
-        {
-          id: `m-${Date.now()}`,
-          sender: 'me',
-          text: 'Assalamu Alaikum. Thank you for connecting with our family on NIKAH.',
-          timestamp: 'Just now',
-          read: true,
-        },
-      ],
+      messages: apiConnected
+        ? []
+        : [
+            {
+              id: `m-${Date.now()}`,
+              sender: 'me',
+              text: 'Assalamu Alaikum. Thank you for connecting with our family on NIKAH.',
+              timestamp: 'Just now',
+              read: true,
+            },
+          ],
     };
     setConversations((prev) => [newConv, ...prev]);
-    return newId;
+
+    if (apiConnected && getAccessToken()) {
+      void nikahApi
+        .ensureConversationForProfile(profileId)
+        .then((serverConv) => {
+          convIdMapRef.current[tempId] = serverConv.id;
+          setConversations((prev) =>
+            prev.map((c) => (c.id === tempId ? serverConv : c))
+          );
+        })
+        .catch(() => {
+          // Keep optimistic thread if offline
+        });
+    }
+
+    return tempId;
   };
 
   const respondToInterest = (interestId: string, action: 'accepted' | 'declined') => {
@@ -279,28 +521,45 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         item.id === interestId ? { ...item, status: action, timestamp: 'Just now' } : item
       )
     );
-    if (action === 'accepted' && target) {
+    if (action === 'accepted' && target && !apiConnected) {
       ensureConversationForProfile(target.profileId);
+    }
+
+    if (apiConnected && getAccessToken()) {
+      void nikahApi
+        .respondToInterest(interestId, action)
+        .then(() => {
+          // Refresh to pull newly unlocked guardian contact and server-created conversation
+          if (action === 'accepted') {
+            void refreshFromServer();
+          }
+        })
+        .catch(() => {
+          void refreshFromServer();
+        });
     }
   };
 
   const sendMessage = (conversationId: string, text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    const resolvedId = convIdMapRef.current[conversationId] ?? conversationId;
+    const tempMsgId = `m-${Date.now()}`;
     const nowLabel = new Date().toLocaleTimeString([], {
       hour: 'numeric',
       minute: '2-digit',
     });
+
     setConversations((prev) =>
       prev.map((conv) => {
-        if (conv.id !== conversationId) return conv;
+        if (conv.id !== conversationId && conv.id !== resolvedId) return conv;
         return {
           ...conv,
           lastUpdated: nowLabel,
           messages: [
             ...conv.messages,
             {
-              id: `m-${Date.now()}`,
+              id: tempMsgId,
               sender: 'me',
               text: trimmed,
               timestamp: nowLabel,
@@ -310,12 +569,33 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       })
     );
+
+    if (apiConnected && getAccessToken()) {
+      void nikahApi
+        .sendMessage(resolvedId, trimmed)
+        .then((saved) => {
+          setConversations((prev) =>
+            prev.map((conv) => {
+              if (conv.id !== conversationId && conv.id !== resolvedId) return conv;
+              return {
+                ...conv,
+                lastUpdated: saved.timestamp,
+                messages: conv.messages.map((m) => (m.id === tempMsgId ? saved : m)),
+              };
+            })
+          );
+        })
+        .catch(() => {
+          // Keep optimistic bubble if offline
+        });
+    }
   };
 
   const markConversationRead = (conversationId: string) => {
+    const resolvedId = convIdMapRef.current[conversationId] ?? conversationId;
     setConversations((prev) =>
       prev.map((conv) =>
-        conv.id === conversationId
+        conv.id === conversationId || conv.id === resolvedId
           ? {
               ...conv,
               unreadCount: 0,
@@ -324,31 +604,52 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : conv
       )
     );
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.markConversationRead(resolvedId).catch(() => {});
+    }
   };
 
   const updatePrivacy = (patch: Partial<PrivacySettings>) => {
     setPrivacy((prev) => ({ ...prev, ...patch }));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.updatePrivacy(patch).catch(() => {});
+    }
   };
 
   const blockProfile = (profileId: string) => {
     setBlockedIds((prev) => (prev.includes(profileId) ? prev : [...prev, profileId]));
     setShortlistedIds((prev) => prev.filter((id) => id !== profileId));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.blockProfile(profileId).catch(() => {});
+    }
   };
 
   const unblockProfile = (profileId: string) => {
     setBlockedIds((prev) => prev.filter((id) => id !== profileId));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.unblockProfile(profileId).catch(() => {});
+    }
   };
 
-  const reportProfile = (profileId: string, _reason: string) => {
+  const reportProfile = (profileId: string, reason: string) => {
     setReportedIds((prev) => (prev.includes(profileId) ? prev : [...prev, profileId]));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.reportProfile(profileId, reason).catch(() => {});
+    }
   };
 
   const markAllNotificationsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.markAllNotificationsRead().catch(() => {});
+    }
   };
 
   const markNotificationRead = (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    if (apiConnected && getAccessToken()) {
+      void nikahApi.markNotificationRead(id).catch(() => {});
+    }
   };
 
   const unreadMessagesCount = useMemo(
@@ -364,16 +665,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   return (
     <AppStateContext.Provider
       value={{
+        apiConnected,
+        isHydrating,
         auth,
+        requestOtp,
+        verifyOtpAndLogin,
         loginWithPhone,
         loginAsDemoUser,
+        refreshFromServer,
         logout,
         completeOnboarding,
         userBiodata,
         updateUserBiodata,
         setAccountType,
         profileCompletionPercent,
-        profiles: MOCK_PROFILES,
+        profiles,
         visibleProfiles,
         getProfileById,
         shortlistedIds,

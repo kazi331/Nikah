@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nikah_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nikah
+      POSTGRES_PASSWORD: nikah_dev_password
+      POSTGRES_DB: nikah_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - nikah_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nikah -d nikah_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: nikah_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://nikah:nikah_dev_password@postgres:5432/nikah_db
+      JWT_SECRET_KEY: nikah-local-dev-secret-change-in-prod
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      OTP_MODE: dev
+      ENVIRONMENT: development
+    ports:
+      - "8000:8000"
+
+volumes:
+  nikah_pgdata:
