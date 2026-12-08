@@ -51,6 +51,7 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
 
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isPublishing, setIsPublishing] = useState(false);
 
   const selectedDivision = useMemo(
     () =>
@@ -145,10 +146,17 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
     }
   };
 
-  const handlePublish = () => {
-    completeOnboarding();
-    showToast(t.profile.savedToast, 'success');
-    navigate(mode === 'edit' ? '/profile' : '/home');
+  const handlePublish = async () => {
+    setIsPublishing(true);
+    try {
+      await completeOnboarding();
+      showToast(t.profile.savedToast, 'success');
+      navigate(mode === 'edit' ? '/profile' : '/home');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save your biodata.', 'error');
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
   return (
@@ -788,6 +796,7 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
               variant="primary"
               rightIcon={<CheckCircle2 className="h-4.5 w-4.5" />}
               onClick={handlePublish}
+              disabled={isPublishing}
               className="flex-1 sm:flex-none sm:min-w-[220px]"
             >
               {t.wizard.publishBiodata}

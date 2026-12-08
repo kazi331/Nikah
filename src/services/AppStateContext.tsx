@@ -44,7 +44,7 @@ interface AppStateContextValue {
   loginAsDemoUser: () => Promise<void>;
   refreshFromServer: () => Promise<void>;
   logout: () => void;
-  completeOnboarding: () => void;
+  completeOnboarding: () => Promise<void>;
 
   userBiodata: UserBiodataDraft;
   updateUserBiodata: (patch: Partial<UserBiodataDraft>) => void;
@@ -372,13 +372,25 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const completeOnboarding = () => {
+  const completeOnboarding = async () => {
+    if (biodataSyncTimerRef.current !== null) {
+      window.clearTimeout(biodataSyncTimerRef.current);
+      biodataSyncTimerRef.current = null;
+    }
+    if (apiConnected) {
+      if (!getAccessToken()) {
+        throw new ApiError(401, 'Your session has expired. Please sign in again.');
+      }
+      await nikahApi.updateMyBiodata({
+        ...latestBiodataRef.current,
+        onboardingCompleted: true,
+      });
+    }
     setAuth((prev) => ({
       ...prev,
       isAuthenticated: true,
       onboardingCompleted: true,
     }));
-    scheduleBiodataSync(latestBiodataRef.current, true, true);
   };
 
   const updateUserBiodata = (patch: Partial<UserBiodataDraft>) => {
