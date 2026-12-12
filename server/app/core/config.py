@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import List
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,19 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://nikah-pearl-eight.vercel.app"
     OTP_MODE: str = "dev"  # "dev" or "sms"
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def use_asyncpg_driver(cls, database_url: str) -> str:
+        if database_url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + database_url.removeprefix("postgres://")
+        if database_url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + database_url.removeprefix("postgresql://")
+        if database_url.startswith("postgresql+psycopg://"):
+            return "postgresql+asyncpg://" + database_url.removeprefix("postgresql+psycopg://")
+        if database_url.startswith("postgresql+psycopg2://"):
+            return "postgresql+asyncpg://" + database_url.removeprefix("postgresql+psycopg2://")
+        return database_url
 
     @property
     def cors_origin_list(self) -> List[str]:
