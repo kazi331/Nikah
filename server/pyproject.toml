@@ -1,0 +1,22 @@
+[project]
+name = "nikah-api"
+version = "0.1.0"
+description = "FastAPI backend for the NIKAH matrimony application"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic",
+    "asyncpg",
+    "fastapi[standard]",
+    "passlib[bcrypt]",
+    "pydantic",
+    "pydantic-settings",
+    "pyjwt",
+    "scalar-fastapi",
+    "sqlalchemy[asyncio]",
+]
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.uv]
+package = false
