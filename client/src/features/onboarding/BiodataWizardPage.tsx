@@ -6,6 +6,7 @@ import {
   Camera,
   CheckCircle2,
   Eye,
+  Home,
   Lock,
   Save,
 } from 'lucide-react';
@@ -50,6 +51,7 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
   const { showToast } = useToast();
 
   const [step, setStep] = useState(1);
+  const [stepDirection, setStepDirection] = useState<'forward' | 'backward'>('forward');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isPublishing, setIsPublishing] = useState(false);
 
@@ -132,6 +134,7 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
   const handleNext = () => {
     if (!validateStep(step)) return;
     if (step < TOTAL_STEPS) {
+      setStepDirection('forward');
       setStep((s) => s + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -139,11 +142,20 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
 
   const handleBack = () => {
     if (step > 1) {
+      setStepDirection('backward');
       setStep((s) => s - 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       navigate(mode === 'edit' ? '/profile' : '/onboarding/account-type');
     }
+  };
+
+  const handleStepClick = (nextStep: number) => {
+    if (nextStep === step) return;
+    setStepDirection(nextStep > step ? 'forward' : 'backward');
+    setStep(nextStep);
+    setErrors({});
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handlePublish = async () => {
@@ -173,8 +185,24 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="flex-1">
-            <StepProgressBar currentStep={step} totalSteps={TOTAL_STEPS} />
+            <StepProgressBar
+              currentStep={step}
+              totalSteps={TOTAL_STEPS}
+              stepTitles={stepMeta.map(({ title }) => title)}
+              onStepClick={mode === 'edit' ? handleStepClick : undefined}
+            />
           </div>
+          {mode === 'edit' && (
+            <button
+              type="button"
+              onClick={() => navigate('/home')}
+              aria-label={t.wizard.exitEditMode}
+              title={t.wizard.exitEditMode}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#38252F] transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43]"
+            >
+              <Home className="h-5 w-5" />
+            </button>
+          )}
           <LanguageSwitcher />
         </div>
       </header>
@@ -197,7 +225,10 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
         </div>
 
         {/* Form Card */}
-        <div className="rounded-3xl border border-[#E8E0D6] bg-white p-5 sm:p-7">
+        <div
+          key={step}
+          className={`wizard-step-enter-${stepDirection} rounded-3xl border border-[#E8E0D6] bg-white p-5 sm:p-7`}
+        >
           {/* STEP 1: BASIC INFORMATION */}
           {step === 1 && (
             <div className="space-y-5">

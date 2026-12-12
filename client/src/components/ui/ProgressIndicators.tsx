@@ -4,29 +4,58 @@ import { useLanguage } from '../../i18n/LanguageContext';
 export interface StepProgressBarProps {
   currentStep: number;
   totalSteps: number;
+  stepTitles?: string[];
+  onStepClick?: (step: number) => void;
 }
 
 export const StepProgressBar: React.FC<StepProgressBarProps> = ({
   currentStep,
   totalSteps,
+  stepTitles,
+  onStepClick,
 }) => {
-  const { formatNum } = useLanguage();
-  const segments = Math.min(totalSteps, 8);
+  const { formatNum, t } = useLanguage();
+  const segments = totalSteps;
   const paddedCurrent = String(currentStep).padStart(2, '0');
   const paddedTotal = String(totalSteps).padStart(2, '0');
 
   return (
     <div className="flex items-center gap-3">
-      <div className="flex flex-1 items-center gap-1.5" role="progressbar" aria-valuenow={currentStep} aria-valuemin={1} aria-valuemax={totalSteps}>
+      <div
+        className="flex flex-1 items-center gap-1.5"
+        role={onStepClick ? 'group' : 'progressbar'}
+        aria-label={onStepClick ? t.wizard.stepsLabel : undefined}
+        aria-valuenow={onStepClick ? undefined : currentStep}
+        aria-valuemin={onStepClick ? undefined : 1}
+        aria-valuemax={onStepClick ? undefined : totalSteps}
+      >
         {Array.from({ length: segments }).map((_, index) => {
           const filled = index < currentStep;
+          const title = stepTitles?.[index];
+          const className = `h-1.5 flex-1 rounded-full transition-colors duration-200 ${filled ? 'bg-[#762F43]' : 'bg-[#E6DDD3]'
+            }`;
+
           return (
-            <div
-              key={index}
-              className={`h-1.5 flex-1 rounded-full transition-colors duration-200 ${
-                filled ? 'bg-[#762F43]' : 'bg-[#E6DDD3]'
-              }`}
-            />
+            onStepClick ? (
+              <button
+                key={index}
+                type="button"
+                aria-label={title}
+                aria-current={index + 1 === currentStep ? 'step' : undefined}
+                onClick={() => onStepClick(index + 1)}
+                className="group relative flex h-11 flex-1 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] focus-visible:ring-offset-2 cursor-pointer"
+              >
+                <span className={className} />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-full z-50 mt-1 -translate-x-1/2 whitespace-nowrap rounded-lg bg-[#30242A] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                >
+                  {title}
+                </span>
+              </button>
+            ) : (
+              <div key={index} className={className} title={title} />
+            )
           );
         })}
       </div>

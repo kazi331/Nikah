@@ -20,8 +20,8 @@ export const translations = {
       viewBiodata: 'View biodata',
       shortlist: 'Shortlist',
       shortlisted: 'Shortlisted',
-      sendInterest: 'Send interest',
-      interestSent: 'Interest sent',
+      sendInterest: 'Interest',
+      interestSent: 'Interested',
       interestAccepted: 'Connected',
       accept: 'Accept',
       decline: 'Decline',
@@ -110,6 +110,8 @@ export const translations = {
     wizard: {
       title: 'Create Biodata',
       editTitle: 'Edit Biodata',
+      exitEditMode: 'Exit edit mode',
+      stepsLabel: 'Biodata steps',
       autoSaved: 'Draft saved automatically',
       previewTitle: 'Review your biodata',
       previewSubtitle: 'Confirm how your biodata will appear to prospective families.',
@@ -312,7 +314,7 @@ export const translations = {
       toastSent: 'Interest sent respectfully.',
       toastShortlisted: 'Added to your shortlist.',
       toastRemovedShortlist: 'Removed from shortlist.',
-      openChat: 'Open conversation',
+      openChat: 'Conversation',
     },
     messaging: {
       title: 'Messages',
@@ -518,6 +520,8 @@ export const translations = {
     wizard: {
       title: 'বায়োডাটা তৈরি করুন',
       editTitle: 'বায়োডাটা সম্পাদনা করুন',
+      exitEditMode: 'সম্পাদনা থেকে বের হয়ে হোমে যান',
+      stepsLabel: 'বায়োডাটার ধাপসমূহ',
       autoSaved: 'খসড়া স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়েছে',
       previewTitle: 'আপনার বায়োডাটা পর্যালোচনা করুন',
       previewSubtitle: 'অন্যান্য পরিবারের কাছে আপনার বায়োডাটা যেমন দেখাবে তা নিশ্চিত করুন।',

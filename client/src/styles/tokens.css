@@ -18,7 +18,8 @@
   --nikah-danger: #A63A3A;
   --nikah-danger-soft: #FAEDED;
 
-  --font-serif-en: 'Playfair Display', Georgia, serif;
+  --font-serif-en: 'Manrope', 'Playfair Display', Georgia, serif;
   --font-sans-en: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans-bn: 'Hind Siliguri', 'Manrope', sans-serif;
+  --font-title-bn: 'Manrope', sans-serif;
+  --font-sans-bn: 'Manrope', 'Manrope', sans-serif;
 }
