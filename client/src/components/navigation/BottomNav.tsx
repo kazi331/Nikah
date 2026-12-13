@@ -1,29 +1,41 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { Compass, Heart, Home, MessageCircle, User } from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Compass, Heart, Home, LogIn, MessageCircle, User, UserPlus } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 
 export const BottomNav: React.FC = () => {
+  const location = useLocation();
   const { t, formatNum } = useLanguage();
-  const { unreadMessagesCount, interests } = useAppState();
+  const { auth, unreadMessagesCount, interests } = useAppState();
 
   const receivedCount = interests.filter((i) => i.status === 'received').length;
+  const redirectParam = `?redirect=${encodeURIComponent(location.pathname)}`;
 
-  const items = [
-    { to: '/home', label: t.nav.home, icon: Home, badge: 0 },
-    { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },
-    { to: '/interests', label: t.nav.interests, icon: Heart, badge: receivedCount },
-    { to: '/messages', label: t.nav.messages, icon: MessageCircle, badge: unreadMessagesCount },
-    { to: '/profile', label: t.nav.profile, icon: User, badge: 0 },
-  ];
+  const items = auth.isAuthenticated
+    ? [
+        { to: '/home', label: t.nav.home, icon: Home, badge: 0 },
+        { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },
+        { to: '/interests', label: t.nav.interests, icon: Heart, badge: receivedCount },
+        { to: '/messages', label: t.nav.messages, icon: MessageCircle, badge: unreadMessagesCount },
+        { to: '/profile', label: t.nav.profile, icon: User, badge: 0 },
+      ]
+    : [
+        { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },
+        { to: `/auth/login${redirectParam}`, label: t.nav.signIn, icon: LogIn, badge: 0 },
+        { to: '/auth/register', label: t.nav.createAccount, icon: UserPlus, badge: 0 },
+      ];
 
   return (
     <nav
       aria-label="Primary mobile navigation"
       className="fixed bottom-0 left-0 right-0 z-40 transform-gpu border-t border-[#E8E0D6] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
     >
-      <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1">
+      <div
+        className={`mx-auto grid h-16 max-w-lg items-center px-1 ${
+          auth.isAuthenticated ? 'grid-cols-5' : 'grid-cols-3'
+        }`}
+      >
         {items.map(({ to, label, icon: Icon, badge }) => (
           <NavLink
             key={to}

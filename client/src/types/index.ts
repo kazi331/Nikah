@@ -33,6 +33,7 @@ export type EducationLevel =
   | 'other';
 
 export type PhotoPrivacy = 'everyone' | 'verified_only' | 'on_request';
+export type PhotoLockReason = 'login_required' | 'verified_only' | 'on_request';
 export type ContactPrivacy = 'accepted_only' | 'guardian_only' | 'private';
 export type ProfileVisibility = 'visible' | 'paused' | 'matches_only';
 
@@ -45,6 +46,7 @@ export interface VerificationStatus {
 export interface PrivacySettings {
   profileVisibility: ProfileVisibility;
   photoPrivacy: PhotoPrivacy;
+  requireLoginForPhoto: boolean;
   contactPrivacy: ContactPrivacy;
   discoverableInSearch: boolean;
   showGuardianContactFirst: boolean;
@@ -72,6 +74,9 @@ export interface BiodataProfile {
   currentLocation: BilingualText;
   photos: string[];
   photoPrivacy: PhotoPrivacy;
+  requireLoginForPhoto?: boolean;
+  photoBlurred?: boolean;
+  photoLockReason?: PhotoLockReason | null;
   contactPrivacy: ContactPrivacy;
   verification: VerificationStatus;
   about: BilingualText;
@@ -145,7 +150,11 @@ export interface UserBiodataDraft {
   aboutMe: string;
   photoUrl: string;
   photoPrivacy: PhotoPrivacy;
+  requireLoginForPhoto: boolean;
   contactPrivacy: ContactPrivacy;
+  profileVisibility?: ProfileVisibility;
+  discoverableInSearch?: boolean;
+  showGuardianContactFirst?: boolean;
 }
 
 export type InterestStatus = 'received' | 'sent' | 'accepted' | 'declined';

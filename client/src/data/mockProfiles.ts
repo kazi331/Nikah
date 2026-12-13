@@ -548,7 +548,11 @@ export const DEFAULT_USER_BIODATA: UserBiodataDraft = {
     'Calm, dependable, and family-oriented banking professional from Dhaka looking for a lifelong companion built on trust and kindness.',
   photoUrl: ASSETS.rafiqur,
   photoPrivacy: 'everyone',
+  requireLoginForPhoto: true,
   contactPrivacy: 'accepted_only',
+  profileVisibility: 'visible',
+  discoverableInSearch: true,
+  showGuardianContactFirst: true,
 };
 
 export const INITIAL_INTERESTS: InterestRecord[] = [

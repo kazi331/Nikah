@@ -201,6 +201,14 @@ export const ProfileSettingsPage: React.FC = () => {
 
           <div className="divide-y divide-[#F1EAE1] border-t border-[#EFE9DF] pt-2">
             <Toggle
+              checked={privacy.requireLoginForPhoto}
+              onChange={(checked) =>
+                handlePrivacyUpdate({ requireLoginForPhoto: checked })
+              }
+              label={t.profile.requireLoginForPhoto}
+              description={t.profile.requireLoginForPhotoDesc}
+            />
+            <Toggle
               checked={privacy.discoverableInSearch}
               onChange={(checked) =>
                 handlePrivacyUpdate({ discoverableInSearch: checked })

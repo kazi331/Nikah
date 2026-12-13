@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { User } from 'lucide-react';
+import { toBlurredPhotoSrc } from '../../utils/photoPrivacy';
 
 export interface AvatarProps {
   src?: string;
@@ -24,19 +25,25 @@ export const Avatar: React.FC<AvatarProps> = ({
   className = '',
 }) => {
   const [failed, setFailed] = useState(false);
+  const safeSrc =
+    blurred && src && !src.startsWith('data:image/jpeg;base64,')
+      ? toBlurredPhotoSrc(src)
+      : src;
 
   return (
     <div
       className={`relative shrink-0 overflow-hidden rounded-full border border-[#E5DDD3] bg-[#EFE9DF] ${sizeMap[size]} ${className}`}
     >
-      {src && !failed ? (
+      {safeSrc && !failed ? (
         <img
-          src={src}
+          src={safeSrc}
           alt={alt}
           referrerPolicy="no-referrer"
+          draggable={!blurred}
+          onContextMenu={blurred ? (e) => e.preventDefault() : undefined}
           onError={() => setFailed(true)}
           className={`h-full w-full object-cover object-top ${
-            blurred ? 'scale-110 blur-md' : ''
+            blurred ? 'pointer-events-none select-none scale-105 blur-[2px]' : ''
           }`}
         />
       ) : (

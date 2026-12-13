@@ -7,6 +7,7 @@ import {
   MOCK_PROFILES,
 } from '../data/mockProfiles';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { sanitizeProfileForViewer } from '../utils/photoPrivacy';
 import {
   ApiError,
   buildWebSocketUrl,
@@ -54,6 +55,7 @@ interface AppStateContextValue {
   profiles: BiodataProfile[];
   visibleProfiles: BiodataProfile[];
   getProfileById: (id: string) => BiodataProfile | undefined;
+  loadProfileById: (id: string) => Promise<BiodataProfile | undefined>;
 
   shortlistedIds: string[];
   toggleShortlist: (profileId: string) => boolean;
@@ -89,6 +91,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 const DEFAULT_PRIVACY: PrivacySettings = {
   profileVisibility: 'visible',
   photoPrivacy: 'everyone',
+  requireLoginForPhoto: true,
   contactPrivacy: 'accepted_only',
   discoverableInSearch: true,
   showGuardianContactFirst: true,
@@ -126,9 +129,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     onboardingCompleted: false,
   });
 
-  const [profiles, setProfiles] = useState<BiodataProfile[]>(MOCK_PROFILES);
+  const [rawProfiles, setProfiles] = useState<BiodataProfile[]>(
+    apiConnected ? [] : MOCK_PROFILES
+  );
 
-  const [userBiodata, setUserBiodata] = useLocalStorage<UserBiodataDraft>(
+  const [rawUserBiodata, setUserBiodata] = useLocalStorage<UserBiodataDraft>(
     'nikah_user_biodata_v1',
     {
       ...DEFAULT_USER_BIODATA,
@@ -139,37 +144,84 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   );
 
-  const [shortlistedIds, setShortlistedIds] = useLocalStorage<string[]>(
+  const [rawShortlistedIds, setShortlistedIds] = useLocalStorage<string[]>(
     'nikah_shortlist_v1',
     ['bd-1042']
   );
 
-  const [interests, setInterests] = useLocalStorage<InterestRecord[]>(
+  const [rawInterests, setInterests] = useLocalStorage<InterestRecord[]>(
     'nikah_interests_v1',
     INITIAL_INTERESTS
   );
 
-  const [conversations, setConversations] = useLocalStorage<Conversation[]>(
+  const [rawConversations, setConversations] = useLocalStorage<Conversation[]>(
     'nikah_conversations_v1',
     INITIAL_CONVERSATIONS
   );
 
-  const [privacy, setPrivacy] = useLocalStorage<PrivacySettings>(
+  const [rawPrivacy, setPrivacy] = useLocalStorage<PrivacySettings>(
     'nikah_privacy_v1',
     DEFAULT_PRIVACY
   );
 
-  const [blockedIds, setBlockedIds] = useLocalStorage<string[]>('nikah_blocked_v1', []);
+  const [rawBlockedIds, setBlockedIds] = useLocalStorage<string[]>('nikah_blocked_v1', []);
   const [reportedIds, setReportedIds] = useLocalStorage<string[]>('nikah_reported_v1', []);
-  const [notifications, setNotifications] = useLocalStorage<NotificationItem[]>(
+  const [rawNotifications, setNotifications] = useLocalStorage<NotificationItem[]>(
     'nikah_notifications_v1',
     INITIAL_NOTIFICATIONS
   );
+
+  const privacy = useMemo<PrivacySettings>(
+    () => ({
+      ...DEFAULT_PRIVACY,
+      ...rawPrivacy,
+      requireLoginForPhoto: rawPrivacy.requireLoginForPhoto ?? true,
+    }),
+    [rawPrivacy]
+  );
+
+  const userBiodata = useMemo<UserBiodataDraft>(
+    () => ({
+      ...DEFAULT_USER_BIODATA,
+      ...rawUserBiodata,
+      requireLoginForPhoto:
+        rawUserBiodata.requireLoginForPhoto ?? privacy.requireLoginForPhoto ?? true,
+      profileVisibility: rawUserBiodata.profileVisibility ?? privacy.profileVisibility,
+      discoverableInSearch:
+        rawUserBiodata.discoverableInSearch ?? privacy.discoverableInSearch,
+      showGuardianContactFirst:
+        rawUserBiodata.showGuardianContactFirst ?? privacy.showGuardianContactFirst,
+    }),
+    [rawUserBiodata, privacy]
+  );
+
+  const shortlistedIds = auth.isAuthenticated ? rawShortlistedIds : [];
+  const interests = auth.isAuthenticated ? rawInterests : [];
+  const conversations = auth.isAuthenticated ? rawConversations : [];
+  const blockedIds = auth.isAuthenticated ? rawBlockedIds : [];
+  const notifications = auth.isAuthenticated ? rawNotifications : [];
 
   const latestBiodataRef = useRef<UserBiodataDraft>(userBiodata);
   latestBiodataRef.current = userBiodata;
   const biodataSyncTimerRef = useRef<number | null>(null);
   const convIdMapRef = useRef<Record<string, string>>({});
+
+  const refreshPublicProfiles = useCallback(async () => {
+    if (!apiConnected) {
+      setProfiles(MOCK_PROFILES);
+      return;
+    }
+    setIsHydrating(true);
+    try {
+      const data = await nikahApi.discoverBiodata();
+      setProfiles(data);
+    } catch {
+      // Fallback to local mock profiles (sanitized for guests) if remote API is unreachable
+      setProfiles(MOCK_PROFILES);
+    } finally {
+      setIsHydrating(false);
+    }
+  }, [apiConnected]);
 
   const refreshFromServer = useCallback(async () => {
     if (!apiConnected || !getAccessToken()) return;
@@ -209,15 +261,18 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setUserBiodata,
   ]);
 
-  // Hydrate authenticated session on startup when FastAPI backend is configured
+  // Hydrate authenticated session or public discovery on startup when FastAPI backend is configured
   useEffect(() => {
     if (!apiConnected) return;
     if (auth.isAuthenticated) {
       if (!getAccessToken()) {
         setAuth((prev) => ({ ...prev, isAuthenticated: false }));
+        void refreshPublicProfiles();
         return;
       }
       void refreshFromServer();
+    } else {
+      void refreshPublicProfiles();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiConnected]);
@@ -370,6 +425,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       isAuthenticated: false,
     }));
+    if (apiConnected) {
+      setProfiles([]);
+      void refreshPublicProfiles();
+    } else {
+      setProfiles(MOCK_PROFILES);
+    }
   };
 
   const completeOnboarding = async () => {
@@ -400,6 +461,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       scheduleBiodataSync(next, false);
       return next;
     });
+    const privacyPatch: Partial<PrivacySettings> = {};
+    if (patch.photoPrivacy !== undefined) privacyPatch.photoPrivacy = patch.photoPrivacy;
+    if (patch.requireLoginForPhoto !== undefined)
+      privacyPatch.requireLoginForPhoto = patch.requireLoginForPhoto;
+    if (patch.contactPrivacy !== undefined) privacyPatch.contactPrivacy = patch.contactPrivacy;
+    if (patch.profileVisibility !== undefined)
+      privacyPatch.profileVisibility = patch.profileVisibility;
+    if (patch.discoverableInSearch !== undefined)
+      privacyPatch.discoverableInSearch = patch.discoverableInSearch;
+    if (patch.showGuardianContactFirst !== undefined)
+      privacyPatch.showGuardianContactFirst = patch.showGuardianContactFirst;
+    if (Object.keys(privacyPatch).length > 0) {
+      setPrivacy((prev) => ({ ...prev, ...privacyPatch }));
+    }
   };
 
   const setAccountType = (managedBy: AccountFor, guardianRelation?: GuardianRelation) => {
@@ -421,6 +496,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return score;
   }, [userBiodata]);
 
+  const profiles = useMemo(
+    () =>
+      rawProfiles.map((p) => {
+        const isConnected =
+          auth.isAuthenticated &&
+          interests.some((i) => i.profileId === p.id && i.status === 'accepted');
+        return sanitizeProfileForViewer(p, {
+          isAuthenticated: auth.isAuthenticated,
+          isConnected,
+          isViewerVerified: false,
+        });
+      }),
+    [rawProfiles, auth.isAuthenticated, interests]
+  );
+
   const visibleProfiles = useMemo(
     () => profiles.filter((p) => !blockedIds.includes(p.id)),
     [profiles, blockedIds]
@@ -431,7 +521,33 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [profiles]
   );
 
+  const loadProfileById = useCallback(
+    async (id: string): Promise<BiodataProfile | undefined> => {
+      const existing = profiles.find((p) => p.id === id);
+      if (existing) return existing;
+      if (!apiConnected) return undefined;
+      try {
+        const fetched = await nikahApi.getBiodataDetail(id);
+        setProfiles((prev) => {
+          if (prev.some((item) => item.id === fetched.id)) {
+            return prev.map((item) => (item.id === fetched.id ? fetched : item));
+          }
+          return [fetched, ...prev];
+        });
+        return sanitizeProfileForViewer(fetched, {
+          isAuthenticated: auth.isAuthenticated,
+          isConnected: false,
+          isViewerVerified: false,
+        });
+      } catch {
+        return undefined;
+      }
+    },
+    [profiles, apiConnected, auth.isAuthenticated]
+  );
+
   const toggleShortlist = (profileId: string) => {
+    if (!auth.isAuthenticated) return false;
     let added = false;
     setShortlistedIds((prev) => {
       if (prev.includes(profileId)) {
@@ -454,6 +570,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     interests.find((item) => item.profileId === profileId);
 
   const sendInterest = (profileId: string, customNote?: string) => {
+    if (!auth.isAuthenticated) return;
     const tempId = `int-${Date.now()}`;
     setInterests((prev) => {
       const existing = prev.find((i) => i.profileId === profileId);
@@ -623,12 +740,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updatePrivacy = (patch: Partial<PrivacySettings>) => {
     setPrivacy((prev) => ({ ...prev, ...patch }));
+    const draftPatch: Partial<UserBiodataDraft> = {};
+    if (patch.photoPrivacy !== undefined) draftPatch.photoPrivacy = patch.photoPrivacy;
+    if (patch.requireLoginForPhoto !== undefined)
+      draftPatch.requireLoginForPhoto = patch.requireLoginForPhoto;
+    if (patch.contactPrivacy !== undefined) draftPatch.contactPrivacy = patch.contactPrivacy;
+    if (patch.profileVisibility !== undefined)
+      draftPatch.profileVisibility = patch.profileVisibility;
+    if (patch.discoverableInSearch !== undefined)
+      draftPatch.discoverableInSearch = patch.discoverableInSearch;
+    if (patch.showGuardianContactFirst !== undefined)
+      draftPatch.showGuardianContactFirst = patch.showGuardianContactFirst;
+    if (Object.keys(draftPatch).length > 0) {
+      setUserBiodata((prev) => ({ ...prev, ...draftPatch }));
+    }
     if (apiConnected && getAccessToken()) {
       void nikahApi.updatePrivacy(patch).catch(() => {});
     }
   };
 
   const blockProfile = (profileId: string) => {
+    if (!auth.isAuthenticated) return;
     setBlockedIds((prev) => (prev.includes(profileId) ? prev : [...prev, profileId]));
     setShortlistedIds((prev) => prev.filter((id) => id !== profileId));
     if (apiConnected && getAccessToken()) {
@@ -644,6 +776,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const reportProfile = (profileId: string, reason: string) => {
+    if (!auth.isAuthenticated) return;
     setReportedIds((prev) => (prev.includes(profileId) ? prev : [...prev, profileId]));
     if (apiConnected && getAccessToken()) {
       void nikahApi.reportProfile(profileId, reason).catch(() => {});
@@ -694,6 +827,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         profiles,
         visibleProfiles,
         getProfileById,
+        loadProfileById,
         shortlistedIds,
         toggleShortlist,
         interests,

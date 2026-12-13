@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
+import { resolvePhotoProtection } from '../../utils/photoPrivacy';
 import { Avatar } from '../../components/ui/Avatar';
 import { CircularProgressRing } from '../../components/ui/ProgressIndicators';
 import { ProfileCard } from '../../components/shared/ProfileCard';
@@ -21,9 +22,11 @@ export const HomeDashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { t, localize, formatNum } = useLanguage();
   const {
+    auth,
     userBiodata,
     profileCompletionPercent,
     visibleProfiles,
+    getInterestForProfile,
     unreadNotificationsCount,
   } = useAppState();
   const [notifOpen, setNotifOpen] = useState(false);
@@ -181,10 +184,16 @@ export const HomeDashboardPage: React.FC = () => {
 
         <div className="divide-y divide-[#EFE9DF] overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white">
           {recentlyJoined.map((profile) => {
-            const blurred = profile.photoPrivacy === 'on_request';
-            const displayName = blurred
-              ? localize(profile.privacyDisplayName)
-              : localize(profile.name);
+            const isConnected = getInterestForProfile(profile.id)?.status === 'accepted';
+            const photoProtection = resolvePhotoProtection(profile, {
+              isAuthenticated: auth.isAuthenticated,
+              isConnected,
+            });
+            const blurred = photoProtection.blurred;
+            const displayName =
+              profile.photoPrivacy === 'on_request' && !isConnected
+                ? localize(profile.privacyDisplayName)
+                : localize(profile.name);
             return (
               <button
                 key={profile.id}
@@ -193,7 +202,7 @@ export const HomeDashboardPage: React.FC = () => {
                 className="flex min-h-[76px] w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-[#FAF7F2] sm:px-5"
               >
                 <Avatar
-                  src={profile.photos[0]}
+                  src={photoProtection.photos[0]}
                   alt={displayName}
                   size="lg"
                   blurred={blurred}

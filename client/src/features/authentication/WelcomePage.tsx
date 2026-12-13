@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Heart, ShieldCheck, Users, Lock } from 'lucide-react';
+import { ArrowRight, Compass, Heart, ShieldCheck, Users, Lock } from 'lucide-react';
 import { ASSETS } from '../../data/mockProfiles';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
@@ -89,6 +89,18 @@ export const WelcomePage: React.FC = () => {
               >
                 {t.welcome.existingAccount}
               </Button>
+              <Button
+                variant="soft"
+                size="lg"
+                fullWidth
+                leftIcon={<Compass className="h-4.5 w-4.5" />}
+                onClick={() => navigate('/discover')}
+              >
+                {t.welcome.browseBiodata}
+              </Button>
+              <p className="text-[11px] leading-relaxed text-[#6F6368]">
+                {t.welcome.browseBiodataHint}
+              </p>
 
               <div className="pt-2">
                 <button
@@ -166,6 +178,19 @@ export const WelcomePage: React.FC = () => {
               >
                 {t.welcome.existingAccount}
               </Button>
+            </div>
+
+            <div className="mt-3">
+              <Button
+                variant="soft"
+                size="lg"
+                fullWidth
+                leftIcon={<Compass className="h-4.5 w-4.5" />}
+                onClick={() => navigate('/discover')}
+              >
+                {t.welcome.browseBiodata}
+              </Button>
+              <p className="mt-2 text-xs text-[#6F6368]">{t.welcome.browseBiodataHint}</p>
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-4">

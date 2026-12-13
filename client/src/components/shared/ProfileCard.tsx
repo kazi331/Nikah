@@ -12,6 +12,7 @@ import {
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 import type { BiodataProfile } from '../../types';
+import { resolvePhotoProtection } from '../../utils/photoPrivacy';
 import { Button } from '../ui/Button';
 import { VerificationBadge } from '../ui/VerificationBadge';
 import { useToast } from '../ui/Toast';
@@ -28,6 +29,7 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
   const navigate = useNavigate();
   const { t, localize, formatNum } = useLanguage();
   const {
+    auth,
     shortlistedIds,
     toggleShortlist,
     getInterestForProfile,
@@ -39,7 +41,19 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
   const isShortlisted = shortlistedIds.includes(profile.id);
   const interest = getInterestForProfile(profile.id);
   const isConnected = interest?.status === 'accepted';
-  const photoBlurred = profile.photoPrivacy === 'on_request' && !isConnected;
+  const photoProtection = resolvePhotoProtection(profile, {
+    isAuthenticated: auth.isAuthenticated,
+    isConnected,
+  });
+  const photoBlurred = photoProtection.blurred;
+  const primaryPhoto = photoProtection.photos[0];
+
+  const photoNoticeText =
+    photoProtection.reason === 'login_required'
+      ? t.biodata.loginToViewPhoto
+      : photoProtection.reason === 'verified_only'
+        ? t.biodata.verifiedOnlyPhotoNotice
+        : t.biodata.photoProtectedNotice;
 
   const displayName =
     profile.photoPrivacy === 'on_request' && !isConnected
@@ -48,6 +62,11 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
 
   const handleShortlist = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!auth.isAuthenticated) {
+      showToast(t.biodata.signInRequiredAction, 'info');
+      navigate(`/auth/login?redirect=${encodeURIComponent(`/biodata/${profile.id}`)}`);
+      return;
+    }
     const added = toggleShortlist(profile.id);
     showToast(
       added ? t.interests.toastShortlisted : t.interests.toastRemovedShortlist,
@@ -57,6 +76,11 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
 
   const handleSendInterest = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!auth.isAuthenticated) {
+      showToast(t.biodata.signInRequiredAction, 'info');
+      navigate(`/auth/login?redirect=${encodeURIComponent(`/biodata/${profile.id}`)}`);
+      return;
+    }
     if (interest) return;
     sendInterest(profile.id);
     showToast(t.interests.toastSent, 'success');
@@ -88,14 +112,18 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
           variant === 'featured' ? 'aspect-[4/3.6] sm:aspect-[4/3]' : 'aspect-[4/3.4]'
         }`}
       >
-        {profile.photos[0] && !imgFailed ? (
+        {primaryPhoto && !imgFailed ? (
           <img
-            src={profile.photos[0]}
+            src={primaryPhoto}
             alt={displayName}
             referrerPolicy="no-referrer"
+            draggable={!photoBlurred}
+            onContextMenu={photoBlurred ? (e) => e.preventDefault() : undefined}
             onError={() => setImgFailed(true)}
-            className={`h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03] ${
-              photoBlurred ? 'scale-110 blur-lg' : ''
+            className={`h-full w-full object-cover object-top transition-transform duration-500 ${
+              photoBlurred
+                ? 'pointer-events-none select-none scale-105 blur-[2px]'
+                : 'group-hover:scale-[1.03]'
             }`}
           />
         ) : (
@@ -109,8 +137,8 @@ export const ProfileCard: React.FC<ProfileCardProps> = ({
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#762F43] shadow-sm">
               <Lock className="h-4.5 w-4.5" />
             </div>
-            <span className="mt-2 max-w-[180px] text-xs font-medium text-white drop-shadow-sm">
-              {t.biodata.photoProtectedNotice}
+            <span className="mt-2 max-w-[190px] text-xs font-medium text-white drop-shadow-sm">
+              {photoNoticeText}
             </span>
           </div>
         )}

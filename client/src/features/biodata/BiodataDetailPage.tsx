@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bookmark,
@@ -10,6 +10,7 @@ import {
   Heart,
   Home as HomeIcon,
   Lock,
+  LogIn,
   MapPin,
   MessageCircle,
   MoreVertical,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
+import { resolvePhotoProtection } from '../../utils/photoPrivacy';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { VerificationBadge } from '../../components/ui/VerificationBadge';
@@ -37,9 +39,12 @@ import { useToast } from '../../components/ui/Toast';
 export const BiodataDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t, localize, formatNum, formatHt } = useLanguage();
   const {
+    auth,
     getProfileById,
+    loadProfileById,
     shortlistedIds,
     toggleShortlist,
     getInterestForProfile,
@@ -54,10 +59,28 @@ export const BiodataDetailPage: React.FC = () => {
   const [reportOpen, setReportOpen] = useState(false);
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(false);
 
   const profile = id ? getProfileById(id) : undefined;
 
+  useEffect(() => {
+    if (!id || profile) return;
+    let cancelled = false;
+    setIsLoadingProfile(true);
+    void loadProfileById(id).finally(() => {
+      if (!cancelled) setIsLoadingProfile(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, profile, loadProfileById]);
+
   if (!profile) {
+    if (isLoadingProfile) {
+      return (
+        <div className="py-16 text-center text-sm text-[#81767A]">{t.common.loading}</div>
+      );
+    }
     return (
       <div className="py-10">
         <EmptyState
@@ -77,14 +100,36 @@ export const BiodataDetailPage: React.FC = () => {
   const isShortlisted = shortlistedIds.includes(profile.id);
   const interest = getInterestForProfile(profile.id);
   const isConnected = interest?.status === 'accepted';
-  const photoBlurred = profile.photoPrivacy === 'on_request' && !isConnected;
+  const photoProtection = resolvePhotoProtection(profile, {
+    isAuthenticated: auth.isAuthenticated,
+    isConnected,
+  });
+  const photoBlurred = photoProtection.blurred;
+  const primaryPhoto = photoProtection.photos[0];
+  const loginRedirectUrl = `/auth/login?redirect=${encodeURIComponent(location.pathname)}`;
+
+  const photoNoticeText =
+    photoProtection.reason === 'login_required'
+      ? t.biodata.loginToViewPhoto
+      : photoProtection.reason === 'verified_only'
+        ? t.biodata.verifiedOnlyPhotoNotice
+        : t.biodata.photoProtectedNotice;
 
   const displayName =
     profile.photoPrivacy === 'on_request' && !isConnected
       ? localize(profile.privacyDisplayName)
       : localize(profile.name);
 
+  const requireLoginPrompt = () => {
+    showToast(t.biodata.signInRequiredAction, 'info');
+    navigate(loginRedirectUrl);
+  };
+
   const handleShortlist = () => {
+    if (!auth.isAuthenticated) {
+      requireLoginPrompt();
+      return;
+    }
     const added = toggleShortlist(profile.id);
     showToast(
       added ? t.interests.toastShortlisted : t.interests.toastRemovedShortlist,
@@ -93,6 +138,10 @@ export const BiodataDetailPage: React.FC = () => {
   };
 
   const handleSendInterest = () => {
+    if (!auth.isAuthenticated) {
+      requireLoginPrompt();
+      return;
+    }
     if (interest) return;
     sendInterest(profile.id);
     showToast(t.interests.toastSent, 'success');
@@ -182,6 +231,10 @@ export const BiodataDetailPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
+                  if (!auth.isAuthenticated) {
+                    requireLoginPrompt();
+                    return;
+                  }
                   setReportOpen(true);
                 }}
                 className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#30242A] hover:bg-[#FAF7F2]"
@@ -193,6 +246,10 @@ export const BiodataDetailPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
+                  if (!auth.isAuthenticated) {
+                    requireLoginPrompt();
+                    return;
+                  }
                   setBlockConfirmOpen(true);
                 }}
                 className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#A63A3A] hover:bg-[#FAEDED]"
@@ -210,14 +267,16 @@ export const BiodataDetailPage: React.FC = () => {
         {/* Portrait Column */}
         <div className="lg:sticky lg:top-8 lg:col-span-5">
           <div className="relative aspect-[4/4.3] w-full overflow-hidden bg-[#EFE9DF] lg:rounded-3xl lg:border lg:border-[#E8E0D6]">
-            {profile.photos[0] && !imgFailed ? (
+            {primaryPhoto && !imgFailed ? (
               <img
-                src={profile.photos[0]}
+                src={primaryPhoto}
                 alt={displayName}
                 referrerPolicy="no-referrer"
+                draggable={!photoBlurred}
+                onContextMenu={photoBlurred ? (e) => e.preventDefault() : undefined}
                 onError={() => setImgFailed(true)}
                 className={`h-full w-full object-cover object-top ${
-                  photoBlurred ? 'scale-110 blur-xl' : ''
+                  photoBlurred ? 'pointer-events-none select-none scale-105 blur-[2px]' : ''
                 }`}
               />
             ) : (
@@ -232,8 +291,19 @@ export const BiodataDetailPage: React.FC = () => {
                   <Lock className="h-5 w-5" />
                 </div>
                 <p className="mt-3 max-w-xs text-sm font-medium text-white drop-shadow-sm">
-                  {t.biodata.photoProtectedNotice}
+                  {photoNoticeText}
                 </p>
+                {!auth.isAuthenticated && photoProtection.reason === 'login_required' && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<LogIn className="h-3.5 w-3.5" />}
+                    onClick={() => navigate(loginRedirectUrl)}
+                    className="mt-3 shadow-md"
+                  >
+                    {t.nav.signIn}
+                  </Button>
+                )}
               </div>
             )}
 
@@ -270,6 +340,10 @@ export const BiodataDetailPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
+                        if (!auth.isAuthenticated) {
+                          requireLoginPrompt();
+                          return;
+                        }
                         setReportOpen(true);
                       }}
                       className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#30242A] hover:bg-[#FAF7F2]"
@@ -281,6 +355,10 @@ export const BiodataDetailPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
+                        if (!auth.isAuthenticated) {
+                          requireLoginPrompt();
+                          return;
+                        }
                         setBlockConfirmOpen(true);
                       }}
                       className="flex min-h-[44px] w-full items-center gap-2.5 px-4 text-left text-sm text-[#A63A3A] hover:bg-[#FAEDED]"

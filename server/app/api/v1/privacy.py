@@ -21,6 +21,8 @@ async def update_privacy_settings(
         current_user.profile_visibility = payload.profileVisibility
     if payload.photoPrivacy is not None:
         current_user.photo_privacy = payload.photoPrivacy
+    if payload.requireLoginForPhoto is not None:
+        current_user.require_login_for_photos = payload.requireLoginForPhoto
     if payload.contactPrivacy is not None:
         current_user.contact_privacy = payload.contactPrivacy
     if payload.discoverableInSearch is not None:

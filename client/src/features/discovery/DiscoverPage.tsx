@@ -35,7 +35,7 @@ const DEFAULT_FILTERS: DiscoveryFilters = {
 
 export const DiscoverPage: React.FC = () => {
   const { t, language, localize, formatNum } = useLanguage();
-  const { visibleProfiles } = useAppState();
+  const { visibleProfiles, isHydrating } = useAppState();
 
   const [filters, setFilters] = useState<DiscoveryFilters>(DEFAULT_FILTERS);
   const [draftFilters, setDraftFilters] = useState<DiscoveryFilters>(DEFAULT_FILTERS);
@@ -216,7 +216,9 @@ export const DiscoverPage: React.FC = () => {
       </div>
 
       {/* Results Grid */}
-      {filteredProfiles.length === 0 ? (
+      {isHydrating && visibleProfiles.length === 0 ? (
+        <div className="py-16 text-center text-sm text-[#81767A]">{t.common.loading}</div>
+      ) : filteredProfiles.length === 0 ? (
         <EmptyState
           icon={<Compass className="h-6 w-6" />}
           title={t.common.noResults}

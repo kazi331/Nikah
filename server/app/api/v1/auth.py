@@ -262,6 +262,7 @@ async def get_bootstrap(
             profile=p,
             owner=u,
             is_connected=u.id in connected_user_ids,
+            viewer=current_user,
         )
         for p, u in rows
         if u.profile_visibility != "paused"

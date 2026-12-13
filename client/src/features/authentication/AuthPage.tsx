@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, Shield } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
@@ -15,10 +15,15 @@ export interface AuthPageProps {
 
 export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { t } = useLanguage();
   const { apiConnected, requestOtp, verifyOtpAndLogin, loginWithPhone, loginAsDemoUser } =
     useAppState();
   const { showToast } = useToast();
+
+  const rawRedirect = searchParams.get('redirect') || '';
+  const safeRedirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
 
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phoneDigits, setPhoneDigits] = useState('');
@@ -100,7 +105,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
       setIsSubmitting(true);
       try {
         const session = await verifyOtpAndLogin(`+880${cleaned}`, code);
-        if (session.onboardingCompleted) {
+        if (safeRedirect) {
+          navigate(safeRedirect);
+        } else if (session.onboardingCompleted) {
           navigate('/home');
         } else {
           navigate('/onboarding/account-type');
@@ -115,7 +122,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
     }
 
     loginWithPhone(formattedPhone, mode === 'login');
-    if (mode === 'login') {
+    if (safeRedirect) {
+      navigate(safeRedirect);
+    } else if (mode === 'login') {
       navigate('/home');
     } else {
       navigate('/onboarding/account-type');
@@ -143,7 +152,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
     setIsSubmitting(true);
     try {
       await loginAsDemoUser();
-      navigate('/home');
+      navigate(safeRedirect || '/home');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to sign in.', 'error');
     } finally {

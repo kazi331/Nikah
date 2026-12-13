@@ -36,6 +36,7 @@ class User(Base):
     # Privacy preferences
     profile_visibility: Mapped[str] = mapped_column(String(24), default="visible", nullable=False)
     photo_privacy: Mapped[str] = mapped_column(String(24), default="everyone", nullable=False)
+    require_login_for_photos: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     contact_privacy: Mapped[str] = mapped_column(String(24), default="accepted_only", nullable=False)
     discoverable_in_search: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     show_guardian_contact_first: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

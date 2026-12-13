@@ -6,7 +6,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_optional_current_user
 from app.models.models import BiodataProfile, Interest, User, UserBlock
 from app.schemas.schemas import BiodataProfileResponse, UserBiodataDraftSchema
 from app.services.privacy import serialize_biodata_for_viewer, serialize_user_draft
@@ -90,7 +90,11 @@ async def update_my_biodata(
         profile.photos = [payload.photoUrl]
 
     current_user.photo_privacy = payload.photoPrivacy
+    current_user.require_login_for_photos = payload.requireLoginForPhoto
     current_user.contact_privacy = payload.contactPrivacy
+    current_user.profile_visibility = payload.profileVisibility
+    current_user.discoverable_in_search = payload.discoverableInSearch
+    current_user.show_guardian_contact_first = payload.showGuardianContactFirst
     if payload.onboardingCompleted is True:
         current_user.onboarding_completed = True
 
@@ -113,22 +117,29 @@ async def discover_biodata(
     religious_practice_level: Optional[str] = Query(default=None),
     verified_only: bool = Query(default=False),
     recently_joined_only: bool = Query(default=False),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    blocked_subquery = select(UserBlock.blocked_biodata_id).where(
-        UserBlock.blocker_user_id == current_user.id
-    )
-
     conditions = [
-        BiodataProfile.user_id != current_user.id,
-        BiodataProfile.id.notin_(blocked_subquery),
-        User.profile_visibility != "paused",
         User.discoverable_in_search.is_(True),
         BiodataProfile.age >= age_min,
         BiodataProfile.age <= age_max,
         BiodataProfile.height_cm >= height_min_cm,
     ]
+
+    if current_user is not None:
+        blocked_subquery = select(UserBlock.blocked_biodata_id).where(
+            UserBlock.blocker_user_id == current_user.id
+        )
+        conditions.extend(
+            [
+                BiodataProfile.user_id != current_user.id,
+                BiodataProfile.id.notin_(blocked_subquery),
+                User.profile_visibility != "paused",
+            ]
+        )
+    else:
+        conditions.append(User.profile_visibility == "visible")
 
     if division:
         conditions.append(BiodataProfile.division == division)
@@ -156,23 +167,25 @@ async def discover_biodata(
     )
     rows = res.all()
 
-    # Check mutual accepted connections for privacy serialization
-    acc_res = await db.execute(
-        select(Interest).where(
-            Interest.status == "accepted",
-            or_(
-                Interest.sender_user_id == current_user.id,
-                Interest.receiver_user_id == current_user.id,
-            ),
+    connected_user_ids: set[str] = set()
+    if current_user is not None:
+        # Check mutual accepted connections for privacy serialization
+        acc_res = await db.execute(
+            select(Interest).where(
+                Interest.status == "accepted",
+                or_(
+                    Interest.sender_user_id == current_user.id,
+                    Interest.receiver_user_id == current_user.id,
+                ),
+            )
         )
-    )
-    connected_user_ids = {
-        (i.receiver_user_id if i.sender_user_id == current_user.id else i.sender_user_id)
-        for i in acc_res.scalars().all()
-    }
+        connected_user_ids = {
+            (i.receiver_user_id if i.sender_user_id == current_user.id else i.sender_user_id)
+            for i in acc_res.scalars().all()
+        }
 
     items = [
-        serialize_biodata_for_viewer(p, u, u.id in connected_user_ids)
+        serialize_biodata_for_viewer(p, u, u.id in connected_user_ids, viewer=current_user)
         for p, u in rows
     ]
 
@@ -202,7 +215,7 @@ async def discover_biodata(
 @router.get("/biodata/{profile_id}", response_model=BiodataProfileResponse)
 async def get_biodata_detail(
     profile_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     res = await db.execute(
@@ -215,21 +228,26 @@ async def get_biodata_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
     profile, owner = row
 
-    # Check whether mutually connected
-    acc_res = await db.execute(
-        select(Interest).where(
-            Interest.status == "accepted",
-            or_(
-                and_(
-                    Interest.sender_user_id == current_user.id,
-                    Interest.receiver_user_id == owner.id,
+    if owner.profile_visibility == "paused" and (current_user is None or current_user.id != owner.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
+
+    is_connected = False
+    if current_user is not None:
+        # Check whether mutually connected
+        acc_res = await db.execute(
+            select(Interest).where(
+                Interest.status == "accepted",
+                or_(
+                    and_(
+                        Interest.sender_user_id == current_user.id,
+                        Interest.receiver_user_id == owner.id,
+                    ),
+                    and_(
+                        Interest.sender_user_id == owner.id,
+                        Interest.receiver_user_id == current_user.id,
+                    ),
                 ),
-                and_(
-                    Interest.sender_user_id == owner.id,
-                    Interest.receiver_user_id == current_user.id,
-                ),
-            ),
+            )
         )
-    )
-    is_connected = acc_res.scalar_one_or_none() is not None
-    return serialize_biodata_for_viewer(profile, owner, is_connected)
+        is_connected = acc_res.scalar_one_or_none() is not None
+    return serialize_biodata_for_viewer(profile, owner, is_connected, viewer=current_user)

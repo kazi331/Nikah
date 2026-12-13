@@ -25,11 +25,13 @@ import type {
   Gender,
   MaritalStatus,
   PhotoPrivacy,
+  ProfileVisibility,
   Religion,
 } from '../../types';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
 import { StepProgressBar } from '../../components/ui/ProgressIndicators';
 import { Button } from '../../components/ui/Button';
+import { Toggle } from '../../components/ui/Checkbox';
 import { TextArea, TextInput } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { RadioCard } from '../../components/ui/RadioCard';
@@ -729,6 +731,49 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
                   )}
                 </div>
               </div>
+
+              <div className="space-y-4 border-t border-[#F1EAE1] pt-5">
+                <Select
+                  label={t.profile.profileVisibility}
+                  helperText={t.profile.profileVisibilityDesc}
+                  value={userBiodata.profileVisibility ?? 'visible'}
+                  onChange={(val) =>
+                    updateUserBiodata({ profileVisibility: val as ProfileVisibility })
+                  }
+                  options={[
+                    { value: 'visible', label: t.profile.visibilityOptions.visible },
+                    { value: 'matches_only', label: t.profile.visibilityOptions.matches_only },
+                    { value: 'paused', label: t.profile.visibilityOptions.paused },
+                  ]}
+                />
+
+                <div className="divide-y divide-[#F1EAE1] rounded-2xl border border-[#EFE9DF] bg-[#FAF7F2]/60 px-4">
+                  <Toggle
+                    checked={userBiodata.requireLoginForPhoto}
+                    onChange={(checked) =>
+                      updateUserBiodata({ requireLoginForPhoto: checked })
+                    }
+                    label={t.profile.requireLoginForPhoto}
+                    description={t.profile.requireLoginForPhotoDesc}
+                  />
+                  <Toggle
+                    checked={userBiodata.discoverableInSearch ?? true}
+                    onChange={(checked) =>
+                      updateUserBiodata({ discoverableInSearch: checked })
+                    }
+                    label={t.profile.discoverable}
+                    description={t.profile.discoverableDesc}
+                  />
+                  <Toggle
+                    checked={userBiodata.showGuardianContactFirst ?? true}
+                    onChange={(checked) =>
+                      updateUserBiodata({ showGuardianContactFirst: checked })
+                    }
+                    label={t.profile.guardianFirst}
+                    description={t.profile.guardianFirstDesc}
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -781,6 +826,20 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
                     <dt className="text-[#81767A]">{t.biodata.labels.guardian}</dt>
                     <dd className="text-right font-medium text-[#30242A]">
                       {userBiodata.guardianName}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#81767A]">{t.profile.profileVisibility}</dt>
+                    <dd className="text-right font-medium text-[#30242A]">
+                      {t.profile.visibilityOptions[userBiodata.profileVisibility ?? 'visible']}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#81767A]">{t.profile.requireLoginForPhoto}</dt>
+                    <dd className="text-right font-medium text-[#30242A]">
+                      {userBiodata.requireLoginForPhoto
+                        ? t.profile.requireLoginEnabled
+                        : t.profile.requireLoginDisabled}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">

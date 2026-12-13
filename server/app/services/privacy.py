@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal, Optional
 
 from app.models.models import BiodataProfile, User
 from app.schemas.schemas import (
@@ -8,6 +9,7 @@ from app.schemas.schemas import (
     UserBiodataDraftSchema,
     VerificationStatusSchema,
 )
+from app.services.blurred_assets import blur_photo_for_response
 
 
 def cm_to_feet_inches(cm: int) -> str:
@@ -43,22 +45,54 @@ def format_relative_time(dt: datetime) -> str:
     return f"{days}d ago"
 
 
+def _resolve_photo_visibility(
+    owner: User,
+    is_connected: bool,
+    viewer: Optional[User],
+) -> tuple[bool, Optional[Literal["login_required", "verified_only", "on_request"]]]:
+    """Determine whether the profile's photographs must be blurred for the current viewer."""
+    if viewer is not None and viewer.id == owner.id:
+        return False, None
+
+    if viewer is None:
+        if owner.require_login_for_photos or owner.photo_privacy != "everyone":
+            return True, "login_required"
+        return False, None
+
+    if owner.photo_privacy == "on_request" and not is_connected:
+        return True, "on_request"
+    if owner.photo_privacy == "verified_only" and viewer.identity_verified_at is None and not is_connected:
+        return True, "verified_only"
+    return False, None
+
+
 def serialize_biodata_for_viewer(
     profile: BiodataProfile,
     owner: User,
     is_connected: bool,
+    viewer: Optional[User] = None,
 ) -> BiodataProfileResponse:
     """
     Server-side privacy serializer:
     - Masks guardian phone unless families have mutually accepted an interest
       and the owner's contact privacy is not 'private'.
+    - Replaces clear photos with irreversibly blurred thumbnails whenever
+      login or verification/connection privacy restricts photo viewing.
     - Independently exposes identityVerified, biodataReviewed, and phoneVerified.
     """
-    can_view_contact = is_connected and owner.contact_privacy != "private"
+    can_view_contact = viewer is not None and is_connected and owner.contact_privacy != "private"
     guardian_phone_display = (
         profile.guardian_phone
         if can_view_contact and profile.guardian_phone
         else mask_phone(profile.guardian_phone or owner.phone)
+    )
+
+    photo_blurred, photo_lock_reason = _resolve_photo_visibility(owner, is_connected, viewer)
+    raw_photos = profile.photos or []
+    safe_photos = (
+        [blur_photo_for_response(p) for p in raw_photos]
+        if photo_blurred
+        else raw_photos
     )
 
     now = datetime.now(timezone.utc)
@@ -87,8 +121,11 @@ def serialize_biodata_for_viewer(
         upazila=profile.upazila,
         hometown=BilingualTextSchema(**profile.hometown),
         currentLocation=BilingualTextSchema(**profile.current_location),
-        photos=profile.photos or [],
+        photos=safe_photos,
         photoPrivacy=owner.photo_privacy,  # type: ignore[arg-type]
+        requireLoginForPhoto=owner.require_login_for_photos,
+        photoBlurred=photo_blurred,
+        photoLockReason=photo_lock_reason,
         contactPrivacy=owner.contact_privacy,  # type: ignore[arg-type]
         verification=VerificationStatusSchema(
             identityVerified=owner.identity_verified_at is not None,
@@ -129,7 +166,11 @@ def serialize_user_draft(user: User, profile: BiodataProfile | None) -> UserBiod
     if not profile:
         return UserBiodataDraftSchema(
             photoPrivacy=user.photo_privacy,  # type: ignore[arg-type]
+            requireLoginForPhoto=user.require_login_for_photos,
             contactPrivacy=user.contact_privacy,  # type: ignore[arg-type]
+            profileVisibility=user.profile_visibility,  # type: ignore[arg-type]
+            discoverableInSearch=user.discoverable_in_search,
+            showGuardianContactFirst=user.show_guardian_contact_first,
         )
     return UserBiodataDraftSchema(
         managedBy=profile.managed_by,  # type: ignore[arg-type]
@@ -173,7 +214,11 @@ def serialize_user_draft(user: User, profile: BiodataProfile | None) -> UserBiod
         aboutMe=profile.about.get("en", ""),
         photoUrl=(profile.photos[0] if profile.photos else ""),
         photoPrivacy=user.photo_privacy,  # type: ignore[arg-type]
+        requireLoginForPhoto=user.require_login_for_photos,
         contactPrivacy=user.contact_privacy,  # type: ignore[arg-type]
+        profileVisibility=user.profile_visibility,  # type: ignore[arg-type]
+        discoverableInSearch=user.discoverable_in_search,
+        showGuardianContactFirst=user.show_guardian_contact_first,
     )
 
 
@@ -181,6 +226,7 @@ def serialize_privacy(user: User) -> PrivacySettingsSchema:
     return PrivacySettingsSchema(
         profileVisibility=user.profile_visibility,  # type: ignore[arg-type]
         photoPrivacy=user.photo_privacy,  # type: ignore[arg-type]
+        requireLoginForPhoto=user.require_login_for_photos,
         contactPrivacy=user.contact_privacy,  # type: ignore[arg-type]
         discoverableInSearch=user.discoverable_in_search,
         showGuardianContactFirst=user.show_guardian_contact_first,

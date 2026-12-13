@@ -76,6 +76,12 @@ export const AppRoutes: React.FC = () => {
           }
         />
 
+        {/* Public Discovery & Biodata Detail (accessible without login) */}
+        <Route element={<AppShell />}>
+          <Route path="/discover" element={<DiscoverPage />} />
+          <Route path="/biodata/:id" element={<BiodataDetailPage />} />
+        </Route>
+
         {/* Authenticated Main Application Shell */}
         <Route
           element={
@@ -85,8 +91,6 @@ export const AppRoutes: React.FC = () => {
           }
         >
           <Route path="/home" element={<HomeDashboardPage />} />
-          <Route path="/discover" element={<DiscoverPage />} />
-          <Route path="/biodata/:id" element={<BiodataDetailPage />} />
           <Route path="/interests" element={<InterestsPage />} />
           <Route path="/messages" element={<MessagingPage />} />
           <Route path="/profile" element={<ProfileSettingsPage />} />

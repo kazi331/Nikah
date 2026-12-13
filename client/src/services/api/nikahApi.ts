@@ -1,4 +1,4 @@
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, getAccessToken } from '../../lib/apiClient';
 import type {
   BiodataProfile,
   ChatMessage,
@@ -103,11 +103,15 @@ export const nikahApi = {
       }
     });
     const qs = search.toString();
-    return apiRequest<BiodataProfile[]>(`/biodata${qs ? `?${qs}` : ''}`);
+    return apiRequest<BiodataProfile[]>(`/biodata${qs ? `?${qs}` : ''}`, {
+      skipAuth: !getAccessToken(),
+    });
   },
 
   getBiodataDetail(profileId: string): Promise<BiodataProfile> {
-    return apiRequest<BiodataProfile>(`/biodata/${encodeURIComponent(profileId)}`);
+    return apiRequest<BiodataProfile>(`/biodata/${encodeURIComponent(profileId)}`, {
+      skipAuth: !getAccessToken(),
+    });
   },
 
   // Shortlist & Interests

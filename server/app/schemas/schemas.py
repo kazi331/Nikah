@@ -17,6 +17,7 @@ class VerificationStatusSchema(BaseModel):
 class PrivacySettingsSchema(BaseModel):
     profileVisibility: Literal["visible", "paused", "matches_only"] = "visible"
     photoPrivacy: Literal["everyone", "verified_only", "on_request"] = "everyone"
+    requireLoginForPhoto: bool = True
     contactPrivacy: Literal["accepted_only", "guardian_only", "private"] = "accepted_only"
     discoverableInSearch: bool = True
     showGuardianContactFirst: bool = True
@@ -25,6 +26,7 @@ class PrivacySettingsSchema(BaseModel):
 class PrivacySettingsPatch(BaseModel):
     profileVisibility: Optional[Literal["visible", "paused", "matches_only"]] = None
     photoPrivacy: Optional[Literal["everyone", "verified_only", "on_request"]] = None
+    requireLoginForPhoto: Optional[bool] = None
     contactPrivacy: Optional[Literal["accepted_only", "guardian_only", "private"]] = None
     discoverableInSearch: Optional[bool] = None
     showGuardianContactFirst: Optional[bool] = None
@@ -95,7 +97,11 @@ class UserBiodataDraftSchema(BaseModel):
     aboutMe: str = ""
     photoUrl: str = ""
     photoPrivacy: Literal["everyone", "verified_only", "on_request"] = "everyone"
+    requireLoginForPhoto: bool = True
     contactPrivacy: Literal["accepted_only", "guardian_only", "private"] = "accepted_only"
+    profileVisibility: Literal["visible", "paused", "matches_only"] = "visible"
+    discoverableInSearch: bool = True
+    showGuardianContactFirst: bool = True
     onboardingCompleted: Optional[bool] = None
 
 
@@ -121,6 +127,9 @@ class BiodataProfileResponse(BaseModel):
     currentLocation: BilingualTextSchema
     photos: list[str]
     photoPrivacy: Literal["everyone", "verified_only", "on_request"]
+    requireLoginForPhoto: bool = True
+    photoBlurred: bool = False
+    photoLockReason: Optional[Literal["login_required", "verified_only", "on_request"]] = None
     contactPrivacy: Literal["accepted_only", "guardian_only", "private"]
     verification: VerificationStatusSchema
     about: BilingualTextSchema
