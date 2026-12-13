@@ -7,6 +7,7 @@ from app.core.security import get_current_user
 from app.models.models import Notification, ProfileReport, Shortlist, User, UserBlock
 from app.schemas.schemas import PrivacySettingsPatch, PrivacySettingsSchema, ReportCreateSchema
 from app.services.privacy import serialize_privacy
+from app.api.v1.biodata import invalidate_public_discovery_cache
 
 router = APIRouter(tags=["Privacy, Safety & Notifications"])
 
@@ -32,6 +33,7 @@ async def update_privacy_settings(
 
     await db.commit()
     await db.refresh(current_user)
+    invalidate_public_discovery_cache()
     return serialize_privacy(current_user)
 
 

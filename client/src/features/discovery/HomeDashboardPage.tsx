@@ -11,7 +11,7 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 import { resolvePhotoProtection } from '../../utils/photoPrivacy';
 import { Avatar } from '../../components/ui/Avatar';
-import { CircularProgressRing } from '../../components/ui/ProgressIndicators';
+import { ProfileCompletionCard } from '../../components/shared/ProfileCompletionCard';
 import { ProfileCard } from '../../components/shared/ProfileCard';
 import { VerificationBadge } from '../../components/ui/VerificationBadge';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
@@ -24,7 +24,6 @@ export const HomeDashboardPage: React.FC = () => {
   const {
     auth,
     userBiodata,
-    profileCompletionPercent,
     visibleProfiles,
     getInterestForProfile,
     unreadNotificationsCount,
@@ -90,26 +89,8 @@ export const HomeDashboardPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Profile Completion Card (Champagne soft surface, matches Screen 3) */}
-      <button
-        type="button"
-        onClick={() => navigate('/profile/edit')}
-        className="flex w-full items-center gap-4 rounded-3xl border border-[#EADBC8] bg-[#F3E9DD] p-4 text-left transition-colors hover:bg-[#EFE2D2] sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43]"
-      >
-        <CircularProgressRing percent={profileCompletionPercent} size={64} strokeWidth={5.5} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold text-[#30242A] sm:text-base">
-            {t.home.profileCompletionTitle.replace(
-              '{percent}',
-              formatNum(profileCompletionPercent)
-            )}
-          </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-[#6E6166] sm:text-sm">
-            {t.home.profileCompletionSubtitle}
-          </p>
-        </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-[#762F43]" />
-      </button>
+      {/* Profile Completion Card */}
+      <ProfileCompletionCard variant="hero" />
 
       {/* Today's Matches — Featured Editorial Spotlight */}
       <section aria-labelledby="todays-matches-heading">

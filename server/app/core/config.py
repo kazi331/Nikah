@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "NIKAH Matrimony API"
     API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
+    SQL_ECHO: bool = False
 
     DATABASE_URL: str = "postgresql+asyncpg://nikah:nikah_dev_password@localhost:5432/nikah_db"
     JWT_SECRET_KEY: str = "nikah-local-dev-secret-change-in-production"

@@ -20,7 +20,7 @@ import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { Toggle } from '../../components/ui/Checkbox';
 import { Modal } from '../../components/ui/Modal';
-import { CircularProgressRing } from '../../components/ui/ProgressIndicators';
+import { ProfileCompletionCard } from '../../components/shared/ProfileCompletionCard';
 import { VerificationBadge } from '../../components/ui/VerificationBadge';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
 import { PWAInstallButton } from '../../components/shared/PWAInstallButton';
@@ -33,7 +33,6 @@ export const ProfileSettingsPage: React.FC = () => {
     auth,
     logout,
     userBiodata,
-    profileCompletionPercent,
     privacy,
     updatePrivacy,
     blockedIds,
@@ -96,17 +95,7 @@ export const ProfileSettingsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-start rounded-2xl bg-[#F3E9DD]/70 px-4 py-2.5 sm:self-auto">
-            <CircularProgressRing percent={profileCompletionPercent} size={50} strokeWidth={5} />
-            <div>
-              <p className="text-xs font-semibold text-[#30242A]">
-                {t.profile.completionLabel}
-              </p>
-              <p className="text-[11px] text-[#6E6166]">
-                {t.enums.managedBy[userBiodata.managedBy]}
-              </p>
-            </div>
-          </div>
+          <ProfileCompletionCard variant="compact" />
         </div>
 
         <div className="mt-5 flex flex-wrap gap-3 border-t border-[#EFE9DF] pt-5">

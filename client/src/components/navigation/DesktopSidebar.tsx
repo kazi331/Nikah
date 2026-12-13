@@ -1,6 +1,17 @@
 import React from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Compass, Heart, Home, Lock, LogIn, MessageCircle, User, UserPlus } from 'lucide-react';
+import {
+  BadgeCheck,
+  Compass,
+  Heart,
+  Home,
+  Lock,
+  LogIn,
+  MessageCircle,
+  Sparkles,
+  User,
+  UserPlus,
+} from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 import { NikahLogo } from '../shared/NikahLogo';
@@ -47,20 +58,40 @@ export const DesktopSidebar: React.FC = () => {
 
       {/* Member quick card or Guest prompt card */}
       {auth.isAuthenticated ? (
-        <div className="mx-5 mb-4 rounded-2xl border border-[#EFE9DF] bg-[#FAF7F2] p-3.5">
+        <div className="mx-5 mb-4 rounded-2xl border border-[#E9D9C6] bg-gradient-to-br from-[#FFFDF9] to-[#F7EFE4] p-3.5 shadow-2xs">
           <button
             type="button"
             onClick={() => navigate('/profile')}
-            className="flex w-full items-center gap-3 text-left"
+            className="group flex w-full items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] rounded-xl"
           >
             <Avatar src={userBiodata.photoUrl} alt={userBiodata.fullName} size="md" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-[#30242A]">
+              <p className="truncate text-sm font-semibold text-[#30242A] group-hover:text-[#762F43] transition-colors">
                 {userBiodata.fullName}
               </p>
-              <p className="tabular-nums text-xs text-[#81767A]">
-                {t.profile.completionLabel}: {formatNum(profileCompletionPercent)}%
-              </p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1 font-medium text-[#6E6166]">
+                  {profileCompletionPercent >= 100 ? (
+                    <BadgeCheck className="h-3.5 w-3.5 text-[#3D7A52]" />
+                  ) : (
+                    <Sparkles className="h-3 w-3 text-[#762F43]" />
+                  )}
+                  <span className="truncate">{t.profile.completionLabel}</span>
+                </span>
+                <span className="tabular-nums font-bold text-[#30242A]">
+                  {formatNum(profileCompletionPercent)}%
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E8DDD0]">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    profileCompletionPercent >= 100
+                      ? 'bg-gradient-to-r from-[#3D7A52] to-[#67A37B]'
+                      : 'bg-gradient-to-r from-[#762F43] to-[#B9627B]'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(8, profileCompletionPercent))}%` }}
+                />
+              </div>
             </div>
           </button>
         </div>

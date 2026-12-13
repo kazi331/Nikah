@@ -1,29 +1,25 @@
 from datetime import datetime, timedelta, timezone
+import json
 import random
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token,
     generate_otp_code,
-    get_current_user,
+    get_current_user_id,
     hash_otp,
     normalize_bd_phone,
 )
 from app.models.models import (
     BiodataProfile,
-    Conversation,
-    Interest,
-    Notification,
     OtpCode,
-    Shortlist,
     User,
-    UserBlock,
 )
 from app.schemas.schemas import (
     AuthSessionResponse,
@@ -185,75 +181,164 @@ async def demo_login(db: AsyncSession = Depends(get_db)):
     )
 
 
+def _parse_json_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return json.loads(value)
+    return list(value)
+
+
+def _parse_dt(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    raw = str(value).strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    return datetime.fromisoformat(raw)
+
+
+_BOOTSTRAP_USER_DATA_SQL = text(
+    """
+    SELECT
+        COALESCE((
+            SELECT json_agg(b.blocked_biodata_id)
+            FROM user_blocks b
+            WHERE b.blocker_user_id = :uid
+        ), '[]'::json) AS blocked_ids,
+        COALESCE((
+            SELECT json_agg(s.target_biodata_id)
+            FROM shortlists s
+            WHERE s.user_id = :uid
+        ), '[]'::json) AS shortlisted_ids,
+        COALESCE((
+            SELECT json_agg(
+                json_build_object(
+                    'id', i.id,
+                    'sender_user_id', i.sender_user_id,
+                    'receiver_user_id', i.receiver_user_id,
+                    'status', i.status,
+                    'note', i.note,
+                    'updated_at', i.updated_at
+                )
+                ORDER BY i.updated_at DESC
+            )
+            FROM interests i
+            WHERE i.sender_user_id = :uid OR i.receiver_user_id = :uid
+        ), '[]'::json) AS interests,
+        COALESCE((
+            SELECT json_agg(
+                json_build_object(
+                    'id', c.id,
+                    'user_a_id', c.user_a_id,
+                    'user_b_id', c.user_b_id,
+                    'guardian_included', c.guardian_included,
+                    'updated_at', c.updated_at,
+                    'messages', COALESCE((
+                        SELECT json_agg(
+                            json_build_object(
+                                'id', m.id,
+                                'sender_user_id', m.sender_user_id,
+                                'body', m.body,
+                                'is_read', m.is_read,
+                                'created_at', m.created_at
+                            )
+                            ORDER BY m.created_at ASC
+                        )
+                        FROM messages m
+                        WHERE m.conversation_id = c.id
+                    ), '[]'::json)
+                )
+                ORDER BY c.updated_at DESC
+            )
+            FROM conversations c
+            WHERE c.user_a_id = :uid OR c.user_b_id = :uid
+        ), '[]'::json) AS conversations,
+        COALESCE((
+            SELECT json_agg(n_row)
+            FROM (
+                SELECT
+                    n.id,
+                    n.type,
+                    n.title,
+                    n.body,
+                    n.created_at,
+                    n.is_read,
+                    n.target_path
+                FROM notifications n
+                WHERE n.user_id = :uid
+                ORDER BY n.created_at DESC
+                LIMIT 30
+            ) n_row
+        ), '[]'::json) AS notifications
+    """
+)
+
+
 @router.get("/bootstrap", response_model=BootstrapResponse)
 async def get_bootstrap(
-    current_user: User = Depends(get_current_user),
+    current_user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    """Hydrates authenticated frontend state in one round-trip."""
-    my_bio_res = await db.execute(
-        select(BiodataProfile).where(BiodataProfile.user_id == current_user.id)
+    """Hydrates authenticated frontend state in two database round-trips."""
+    # Round-trip 1: Load current user + own biodata + all other users with biodata
+    users_res = await db.execute(
+        select(User, BiodataProfile)
+        .outerjoin(BiodataProfile, BiodataProfile.user_id == User.id)
+        .where(or_(User.id == current_user_id, BiodataProfile.id.is_not(None)))
+        .order_by(BiodataProfile.created_at.desc().nullslast())
     )
-    my_bio = my_bio_res.scalar_one_or_none()
 
-    # Load all other discoverable profiles with their owners
-    all_profiles_res = await db.execute(
-        select(BiodataProfile, User)
-        .join(User, BiodataProfile.user_id == User.id)
-        .where(BiodataProfile.user_id != current_user.id)
-        .order_by(BiodataProfile.created_at.desc())
-    )
-    rows = all_profiles_res.all()
+    current_user: User | None = None
+    my_bio: BiodataProfile | None = None
+    rows: list[tuple[BiodataProfile, User]] = []
+    for u, p in users_res.all():
+        if u.id == current_user_id:
+            current_user = u
+            my_bio = p
+        elif p is not None:
+            rows.append((p, u))
+
+    if current_user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found.")
+
     user_id_to_biodata_id = {u.id: p.id for p, u in rows}
 
-    # Blocks (current user's blocked biodata IDs)
-    blocks_res = await db.execute(
-        select(UserBlock.blocked_biodata_id).where(UserBlock.blocker_user_id == current_user.id)
-    )
-    blocked_ids = list(blocks_res.scalars().all())
+    # Round-trip 2: Fetch blocks, shortlists, interests, conversations+messages, and notifications
+    agg_res = await db.execute(_BOOTSTRAP_USER_DATA_SQL, {"uid": current_user_id})
+    agg = agg_res.mappings().one()
 
-    # Shortlists
-    shortlist_res = await db.execute(
-        select(Shortlist.target_biodata_id).where(Shortlist.user_id == current_user.id)
-    )
-    shortlisted_ids = list(shortlist_res.scalars().all())
-
-    # Interests
-    interests_res = await db.execute(
-        select(Interest)
-        .where(
-            or_(
-                Interest.sender_user_id == current_user.id,
-                Interest.receiver_user_id == current_user.id,
-            )
-        )
-        .order_by(Interest.updated_at.desc())
-    )
-    interest_rows = interests_res.scalars().all()
+    blocked_ids = [str(x) for x in _parse_json_list(agg["blocked_ids"])]
+    shortlisted_ids = [str(x) for x in _parse_json_list(agg["shortlisted_ids"])]
+    interest_rows = _parse_json_list(agg["interests"])
+    conv_rows = _parse_json_list(agg["conversations"])
+    notif_rows = _parse_json_list(agg["notifications"])
 
     connected_user_ids: set[str] = set()
     serialized_interests: list[InterestResponse] = []
     for rec in interest_rows:
-        is_sender = rec.sender_user_id == current_user.id
-        other_user_id = rec.receiver_user_id if is_sender else rec.sender_user_id
+        is_sender = rec["sender_user_id"] == current_user_id
+        other_user_id = rec["receiver_user_id"] if is_sender else rec["sender_user_id"]
         other_bio_id = user_id_to_biodata_id.get(other_user_id)
         if not other_bio_id:
             continue
-        if rec.status == "accepted":
+        status_val = rec["status"]
+        if status_val == "accepted":
             connected_user_ids.add(other_user_id)
             fe_status = "accepted"
-        elif rec.status == "declined":
+        elif status_val == "declined":
             fe_status = "declined"
         else:
             fe_status = "sent" if is_sender else "received"
 
+        note_val = rec.get("note")
         serialized_interests.append(
             InterestResponse(
-                id=rec.id,
+                id=rec["id"],
                 profileId=other_bio_id,
                 status=fe_status,  # type: ignore[arg-type]
-                note=BilingualTextSchema(**rec.note) if rec.note else None,
-                timestamp=format_relative_time(rec.updated_at),
+                note=BilingualTextSchema(**note_val) if note_val else None,
+                timestamp=format_relative_time(_parse_dt(rec["updated_at"])),
             )
         )
 
@@ -268,69 +353,49 @@ async def get_bootstrap(
         if u.profile_visibility != "paused"
     ]
 
-    # Conversations
-    conv_res = await db.execute(
-        select(Conversation)
-        .options(selectinload(Conversation.messages))
-        .where(
-            or_(
-                Conversation.user_a_id == current_user.id,
-                Conversation.user_b_id == current_user.id,
-            )
-        )
-        .order_by(Conversation.updated_at.desc())
-    )
-    conv_rows = conv_res.scalars().all()
     serialized_convs: list[ConversationResponse] = []
     for conv in conv_rows:
-        other_user_id = conv.user_b_id if conv.user_a_id == current_user.id else conv.user_a_id
+        other_user_id = conv["user_b_id"] if conv["user_a_id"] == current_user_id else conv["user_a_id"]
         other_bio_id = user_id_to_biodata_id.get(other_user_id)
         if not other_bio_id:
             continue
+        raw_msgs = conv.get("messages") or []
         unread = sum(
-            1 for m in conv.messages if m.sender_user_id != current_user.id and not m.is_read
+            1 for m in raw_msgs if m["sender_user_id"] != current_user_id and not m["is_read"]
         )
         msgs = [
             ChatMessageResponse(
-                id=m.id,
-                sender="me" if m.sender_user_id == current_user.id else "them",
-                text=m.body,
-                timestamp=m.created_at.strftime("%I:%M %p").lstrip("0"),
-                read=m.is_read,
+                id=m["id"],
+                sender="me" if m["sender_user_id"] == current_user_id else "them",
+                text=m["body"],
+                timestamp=_parse_dt(m["created_at"]).strftime("%I:%M %p").lstrip("0"),
+                read=m["is_read"],
             )
-            for m in conv.messages
+            for m in raw_msgs
         ]
         serialized_convs.append(
             ConversationResponse(
-                id=conv.id,
+                id=conv["id"],
                 profileId=other_bio_id,
-                guardianIncluded=conv.guardian_included,
+                guardianIncluded=conv["guardian_included"],
                 unreadCount=unread,
-                lastUpdated=format_relative_time(conv.updated_at),
+                lastUpdated=format_relative_time(_parse_dt(conv["updated_at"])),
                 messages=msgs,
             )
         )
 
-    # Notifications
-    notif_res = await db.execute(
-        select(Notification)
-        .where(Notification.user_id == current_user.id)
-        .order_by(Notification.created_at.desc())
-        .limit(30)
-    )
-    notif_rows = notif_res.scalars().all()
     serialized_notifs = [
         NotificationResponse(
-            id=n.id,
-            type=n.type,  # type: ignore[arg-type]
-            title=BilingualTextSchema(**n.title),
-            body=BilingualTextSchema(**n.body),
+            id=n["id"],
+            type=n["type"],
+            title=BilingualTextSchema(**n["title"]),
+            body=BilingualTextSchema(**n["body"]),
             timestamp=BilingualTextSchema(
-                en=format_relative_time(n.created_at),
-                bn=format_relative_time(n.created_at),
+                en=format_relative_time(_parse_dt(n["created_at"])),
+                bn=format_relative_time(_parse_dt(n["created_at"])),
             ),
-            read=n.is_read,
-            targetPath=n.target_path,
+            read=n["is_read"],
+            targetPath=n["target_path"],
         )
         for n in notif_rows
     ]

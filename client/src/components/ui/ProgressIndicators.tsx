@@ -71,31 +71,49 @@ export interface CircularProgressRingProps {
   percent: number;
   size?: number;
   strokeWidth?: number;
+  tone?: 'auto' | 'brand' | 'sage';
+  className?: string;
 }
 
 export const CircularProgressRing: React.FC<CircularProgressRingProps> = ({
   percent,
   size = 64,
   strokeWidth = 6,
+  tone = 'auto',
+  className = '',
 }) => {
   const { formatNum } = useLanguage();
+  const uid = React.useId().replace(/:/g, '');
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.min(100, Math.max(0, percent));
   const offset = circumference - (clamped / 100) * circumference;
+  const isComplete = clamped >= 100;
+  const activeTone = tone === 'auto' ? (isComplete ? 'sage' : 'brand') : tone;
+
+  const gradStart = activeTone === 'sage' ? '#3D7A52' : '#762F43';
+  const gradEnd = activeTone === 'sage' ? '#67A37B' : '#B9627B';
+  const trackColor = activeTone === 'sage' ? '#DCE9DF' : '#E9DDD0';
+  const isCompact = size <= 54;
 
   return (
     <div
-      className="relative inline-flex shrink-0 items-center justify-center"
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-full bg-white/80 shadow-[inset_0_1px_2px_rgba(56,37,47,0.06)] ${className}`}
       style={{ width: size, height: size }}
     >
       <svg className="-rotate-90" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <defs>
+          <linearGradient id={`ring-grad-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={gradStart} />
+            <stop offset="100%" stopColor={gradEnd} />
+          </linearGradient>
+        </defs>
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#E5DACB"
+          stroke={trackColor}
           strokeWidth={strokeWidth}
         />
         <circle
@@ -103,16 +121,23 @@ export const CircularProgressRing: React.FC<CircularProgressRingProps> = ({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="#4A6D53"
+          stroke={`url(#ring-grad-${uid})`}
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="transition-all duration-300"
+          className="transition-all duration-500 ease-out"
         />
       </svg>
-      <span className="tabular-nums absolute text-sm font-bold text-[#30242A]">
-        {formatNum(clamped)}%
+      <span
+        className={`tabular-nums absolute flex items-baseline font-bold tracking-tight text-[#30242A] ${
+          isCompact ? 'text-xs' : 'text-[15px]'
+        }`}
+      >
+        <span>{formatNum(clamped)}</span>
+        <span className={`font-semibold text-[#7A6B70] ${isCompact ? 'text-[9px]' : 'text-[11px]'}`}>
+          %
+        </span>
       </span>
     </div>
   );

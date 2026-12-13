@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -29,6 +29,7 @@ import type {
   Religion,
 } from '../../types';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
+import { compressUploadedPhoto } from '../../utils/photoPrivacy';
 import { StepProgressBar } from '../../components/ui/ProgressIndicators';
 import { Button } from '../../components/ui/Button';
 import { Toggle } from '../../components/ui/Checkbox';
@@ -48,11 +49,20 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
   mode = 'create',
 }) => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { t, language, localize, formatNum, formatHt } = useLanguage();
   const { userBiodata, updateUserBiodata, completeOnboarding } = useAppState();
   const { showToast } = useToast();
 
-  const [step, setStep] = useState(1);
+  const initialStep = useMemo(() => {
+    const raw = Number(searchParams.get('step'));
+    if (Number.isInteger(raw) && raw >= 1 && raw <= TOTAL_STEPS) {
+      return raw;
+    }
+    return 1;
+  }, [searchParams]);
+
+  const [step, setStep] = useState(initialStep);
   const [stepDirection, setStepDirection] = useState<'forward' | 'backward'>('forward');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isPublishing, setIsPublishing] = useState(false);
@@ -96,16 +106,15 @@ export const BiodataWizardPage: React.FC<BiodataWizardPageProps> = ({
     updateUserBiodata({ dateOfBirth: dob, age: computedAge });
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateUserBiodata({ photoUrl: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressUploadedPhoto(file);
+      updateUserBiodata({ photoUrl: compressed });
+    } catch {
+      showToast(t.wizard.validation.requiredFields, 'error');
+    }
   };
 
   const validateStep = (current: number): boolean => {

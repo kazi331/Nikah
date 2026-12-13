@@ -1,7 +1,7 @@
 import base64
 import io
 from functools import lru_cache
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps
 
 BLURRED_STATIC_ASSETS: dict[str, str] = {
     "/src/assets/images/profile_farhan_1795326698542.jpg": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCACgAKADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCQU8UwU4V55sSLUgqMU8GmBIKWmA0uaYDs0hNJmmk0wFJqNjSk1GTQIRjUbGnMajY0hDGqNqcxqNjQIY1RtTyaYaYhhphpxpppoYw0lONJiqA3KcKbSisSx4p4NRg0uaAJAaXNRZo3VQDy1IWqMtTS1MB5amFqaWphamIVmpjNTS1MLUgFY1GTQWphNAgJphNKTTSaYhDSGlpKYxMUmKdRimBr0tNpc1gUOzRmm5pM0wH5ppamk00mqQhxamlqaWphaqAcWphakJphNMBxamFqQmmE0WAUmmk0hNNJosIXNJmkzRmgBaKSlpjClpKWgZqZozSZpM1gIXNITSZppNUgHE0wmkJppNUgFJphNBNNJq0AE00mgmmk07ABNMJpTTTTsAE03NBppNFhC5ozSZpM0gH5ozTc0uaQx2aWmZpc0DNTNJmkzSE1gIUmmk0E0wmqQATTSaCaYTWiEKTTSaQmkJq0gFzTTRmkJqrABpppTTTRYBDTSaU00miwBRmm5ozSAdmjNNzRmpKH5ozTc0ZoGa1IaKQ1gSITTCaU001SAaTTSaUmmE1ohATSZpCaTNaIBc0maTNJmqAUmmk0E00mgQE000pNNJoAKSikqWMXNFJS1JQuaKSikM16Q0UhrEQhphpxppq0IYajNPNMNWhDSaaTSmmE1ogFzSZpCabmqEOJpCabmkzQA7NJSZopDCilpQKljExS4pQKdipYxuKMU/FGKQzRpDS0VkIaaaRT8U0irQERqNhUzCo2FWhELUw1IwqJqtCGk00mlJphNUAuaM03NGaAHU4UwVIKQCgU8CkUVIoqWUIFpwWnhacFqWUR7aXbUu2jbUjLFGKXFKBUiG4pCKkxSEU0IhYVEwqwwqJhVoRWYVE1TuKgeqQiJqjJp7VGaoQZoBpuaUUASLUi1GtSrSGSKKmUUxBUyipZSFVakC0qinhakoaFpdtSBaXbSGNxTgKQU4VJIYoIp1BpgRMKicVO1RPVIRVcVXerT1Wkq0IrvURqV6hamISlFNpRTESrU6VAtTpSKJ0qdBUKVYSpY0SqKkApi1KtSUhQKXFKBTsVIz//2Q==",
@@ -39,3 +39,29 @@ def blur_photo_for_response(photo_src: str) -> str:
         except Exception:
             return FALLBACK_BLURRED_PHOTO
     return FALLBACK_BLURRED_PHOTO
+
+
+def compress_photo_data_url(
+    photo_src: str,
+    max_dim: int = 720,
+    quality: int = 78,
+    min_compress_len: int = 65_000,
+) -> str:
+    """Resize and JPEG-compress oversized data:image/* uploads to keep DB & JSON fast."""
+    if not photo_src or not photo_src.startswith("data:image/") or "," not in photo_src:
+        return photo_src
+    if len(photo_src) <= min_compress_len:
+        return photo_src
+    try:
+        _, encoded = photo_src.split(",", 1)
+        raw = base64.b64decode(encoded)
+        with Image.open(io.BytesIO(raw)) as im:
+            im = ImageOps.exif_transpose(im)
+            rgb = im.convert("RGB")
+            rgb.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            rgb.save(out, format="JPEG", quality=quality, optimize=True)
+            b64 = base64.b64encode(out.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}"
+    except Exception:
+        return photo_src

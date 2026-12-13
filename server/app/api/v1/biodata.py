@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,9 +10,17 @@ from app.core.database import get_db
 from app.core.security import get_current_user, get_optional_current_user
 from app.models.models import BiodataProfile, Interest, User, UserBlock
 from app.schemas.schemas import BiodataProfileResponse, UserBiodataDraftSchema
+from app.services.blurred_assets import compress_photo_data_url
 from app.services.privacy import serialize_biodata_for_viewer, serialize_user_draft
 
 router = APIRouter(tags=["Biodata & Discovery"])
+
+_PUBLIC_CACHE_TTL_SECONDS = 30.0
+_public_discovery_cache: dict[tuple, tuple[float, list[BiodataProfileResponse]]] = {}
+
+
+def invalidate_public_discovery_cache() -> None:
+    _public_discovery_cache.clear()
 
 
 def _bilingual(text: str) -> dict:
@@ -87,7 +96,7 @@ async def update_my_biodata(
     profile.partner_expectations = _bilingual(payload.partnerExpectations)
     profile.about = _bilingual(payload.aboutMe)
     if payload.photoUrl:
-        profile.photos = [payload.photoUrl]
+        profile.photos = [compress_photo_data_url(payload.photoUrl)]
 
     current_user.photo_privacy = payload.photoPrivacy
     current_user.require_login_for_photos = payload.requireLoginForPhoto
@@ -100,6 +109,7 @@ async def update_my_biodata(
 
     await db.commit()
     await db.refresh(profile)
+    invalidate_public_discovery_cache()
     return serialize_user_draft(current_user, profile)
 
 
@@ -120,6 +130,28 @@ async def discover_biodata(
     current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    cache_key: Optional[tuple] = None
+    if current_user is None:
+        cache_key = (
+            q or "",
+            division or "",
+            district or "",
+            age_min,
+            age_max,
+            height_min_cm,
+            education_level or "",
+            profession_category or "",
+            marital_status or "",
+            religious_practice_level or "",
+            verified_only,
+            recently_joined_only,
+        )
+        cached = _public_discovery_cache.get(cache_key)
+        if cached is not None:
+            expires_at, cached_items = cached
+            if time.monotonic() < expires_at:
+                return cached_items
+
     conditions = [
         User.discoverable_in_search.is_(True),
         BiodataProfile.age >= age_min,
@@ -208,6 +240,9 @@ async def discover_biodata(
                 ]
             ).lower()
         ]
+
+    if cache_key is not None:
+        _public_discovery_cache[cache_key] = (time.monotonic() + _PUBLIC_CACHE_TTL_SECONDS, items)
 
     return items
 
