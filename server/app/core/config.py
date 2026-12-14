@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://nikah-pearl-eight.vercel.app"
     OTP_MODE: str = "dev"  # "dev" or "sms"
+    ADMIN_USER_IDS: str = ""
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def admin_user_ids(self) -> set[str]:
+        return {user_id.strip() for user_id in self.ADMIN_USER_IDS.split(",") if user_id.strip()}
 
 
 @lru_cache
