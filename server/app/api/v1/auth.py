@@ -7,6 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.admin_models import (
+    AdminAuditLog,
+    AdminSetting,
+    AdminUserControl,
+    BiodataReview,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
@@ -155,6 +161,7 @@ async def verify_otp(payload: OtpVerifySchema, db: AsyncSession = Depends(get_db
         userId=user.id,
         phone=user.phone,
         onboardingCompleted=user.onboarding_completed,
+        isAdmin=user.phone in settings.admin_phone_list,
     )
 
 
@@ -178,6 +185,7 @@ async def demo_login(db: AsyncSession = Depends(get_db)):
         userId=user.id,
         phone=user.phone,
         onboardingCompleted=user.onboarding_completed,
+        isAdmin=user.phone in settings.admin_phone_list,
     )
 
 
@@ -302,6 +310,41 @@ async def get_bootstrap(
     if current_user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found.")
 
+    control_result = await db.execute(
+        select(AdminUserControl).where(AdminUserControl.user_id == current_user.id)
+    )
+    user_control = control_result.scalar_one_or_none()
+    suspension_note = None
+    if user_control and user_control.is_suspended:
+        suspension_result = await db.execute(
+            select(AdminAuditLog.details)
+            .where(
+                AdminAuditLog.entity_type == "user",
+                AdminAuditLog.entity_id == current_user.id,
+                AdminAuditLog.action == "user_suspended",
+            )
+            .order_by(AdminAuditLog.created_at.desc())
+            .limit(1)
+        )
+        suspension_details = suspension_result.scalar_one_or_none()
+        if suspension_details:
+            suspension_note = suspension_details.get("note")
+
+    review_setting = await db.execute(
+        select(AdminSetting.value).where(AdminSetting.key == "require_biodata_review")
+    )
+    require_review = review_setting.scalar_one_or_none() is True
+    biodata_review = None
+    if my_bio is not None:
+        review_result = await db.execute(
+            select(BiodataReview).where(BiodataReview.profile_id == my_bio.id)
+        )
+        biodata_review = review_result.scalar_one_or_none()
+    review_status_result = await db.execute(
+        select(BiodataReview.profile_id, BiodataReview.status)
+    )
+    review_status_by_profile = dict(review_status_result.all())
+
     user_id_to_biodata_id = {u.id: p.id for p, u in rows}
 
     # Round-trip 2: Fetch blocks, shortlists, interests, conversations+messages, and notifications
@@ -351,6 +394,8 @@ async def get_bootstrap(
         )
         for p, u in rows
         if u.profile_visibility != "paused"
+        and review_status_by_profile.get(p.id) not in {"pending", "rejected"}
+        and (not require_review or u.biodata_reviewed_at is not None)
     ]
 
     serialized_convs: list[ConversationResponse] = []
@@ -404,7 +449,19 @@ async def get_bootstrap(
         userId=current_user.id,
         phone=current_user.phone,
         onboardingCompleted=current_user.onboarding_completed,
+        isAdmin=current_user.phone in settings.admin_phone_list,
+        accountSuspended=bool(user_control and user_control.is_suspended),
+        suspensionNote=suspension_note,
         userBiodata=serialize_user_draft(current_user, my_bio),
+        biodataReview={
+            "status": biodata_review.status if biodata_review else "unreviewed",
+            "note": biodata_review.note if biodata_review else None,
+            "updatedAt": (
+                biodata_review.updated_at.isoformat()
+                if biodata_review
+                else None
+            ),
+        },
         privacy=serialize_privacy(current_user),
         profiles=serialized_profiles,
         shortlistedIds=shortlisted_ids,

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.admin_models import AdminSetting, AdminUserControl, BiodataReview
 from app.core.database import get_db
 from app.core.security import get_current_user, get_optional_current_user
 from app.models.models import BiodataProfile, Interest, User, UserBlock
@@ -55,6 +56,19 @@ async def update_my_biodata(
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not initialized.")
 
+    review_setting = await db.execute(
+        select(AdminSetting.value).where(AdminSetting.key == "require_biodata_review")
+    )
+    require_review = review_setting.scalar_one_or_none() is True
+    control_result = await db.execute(
+        select(AdminUserControl).where(AdminUserControl.user_id == current_user.id)
+    )
+    user_control = control_result.scalar_one_or_none()
+    review_result = await db.execute(
+        select(BiodataReview).where(BiodataReview.profile_id == profile.id)
+    )
+    review = review_result.scalar_one_or_none()
+
     profile.managed_by = payload.managedBy
     profile.guardian_relation = payload.guardianRelation
     profile.gender = payload.gender
@@ -101,11 +115,24 @@ async def update_my_biodata(
     current_user.photo_privacy = payload.photoPrivacy
     current_user.require_login_for_photos = payload.requireLoginForPhoto
     current_user.contact_privacy = payload.contactPrivacy
-    current_user.profile_visibility = payload.profileVisibility
+    current_user.profile_visibility = (
+        "paused" if user_control and user_control.is_suspended else payload.profileVisibility
+    )
     current_user.discoverable_in_search = payload.discoverableInSearch
     current_user.show_guardian_contact_first = payload.showGuardianContactFirst
     if payload.onboardingCompleted is True:
         current_user.onboarding_completed = True
+
+    if require_review or review is not None:
+        current_user.biodata_reviewed_at = None
+        now = datetime.now(timezone.utc)
+        if review is None:
+            review = BiodataReview(profile_id=profile.id)
+            db.add(review)
+        review.status = "pending"
+        review.note = None
+        review.reviewed_by = None
+        review.updated_at = now
 
     await db.commit()
     await db.refresh(profile)
@@ -130,6 +157,16 @@ async def discover_biodata(
     current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    policy_result = await db.execute(
+        select(AdminSetting.value).where(AdminSetting.key == "discovery_enabled")
+    )
+    if policy_result.scalar_one_or_none() is False:
+        return []
+    review_setting = await db.execute(
+        select(AdminSetting.value).where(AdminSetting.key == "require_biodata_review")
+    )
+    require_review = review_setting.scalar_one_or_none() is True
+
     cache_key: Optional[tuple] = None
     if current_user is None:
         cache_key = (
@@ -158,6 +195,12 @@ async def discover_biodata(
         BiodataProfile.age <= age_max,
         BiodataProfile.height_cm >= height_min_cm,
     ]
+    if require_review:
+        conditions.append(User.biodata_reviewed_at.is_not(None))
+    reviewed_out_subquery = select(BiodataReview.profile_id).where(
+        BiodataReview.status.in_(["pending", "rejected"])
+    )
+    conditions.append(BiodataProfile.id.notin_(reviewed_out_subquery))
 
     if current_user is not None:
         blocked_subquery = select(UserBlock.blocked_biodata_id).where(
@@ -263,7 +306,27 @@ async def get_biodata_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
     profile, owner = row
 
-    if owner.profile_visibility == "paused" and (current_user is None or current_user.id != owner.id):
+    settings_result = await db.execute(
+        select(AdminSetting.key, AdminSetting.value).where(
+            AdminSetting.key.in_(["discovery_enabled", "require_biodata_review"])
+        )
+    )
+    policies = {key: value for key, value in settings_result.all()}
+    is_owner = current_user is not None and current_user.id == owner.id
+    if not policies.get("discovery_enabled", True) and not is_owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
+    if (
+        policies.get("require_biodata_review", False)
+        and owner.biodata_reviewed_at is None
+        and not is_owner
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
+    review_status = await db.scalar(
+        select(BiodataReview.status).where(BiodataReview.profile_id == profile_id)
+    )
+    if review_status in {"pending", "rejected"} and not is_owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
+    if owner.profile_visibility == "paused" and not is_owner:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Biodata not found.")
 
     is_connected = False

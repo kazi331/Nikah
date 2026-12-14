@@ -53,6 +53,7 @@ class AuthSessionResponse(BaseModel):
     userId: str
     phone: str
     onboardingCompleted: bool
+    isAdmin: bool = False
 
 
 class UserBiodataDraftSchema(BaseModel):
@@ -214,11 +215,21 @@ class NotificationResponse(BaseModel):
     targetPath: str
 
 
+class BiodataReviewStatusSchema(BaseModel):
+    status: Literal["unreviewed", "pending", "approved", "rejected"]
+    note: Optional[str] = None
+    updatedAt: Optional[str] = None
+
+
 class BootstrapResponse(BaseModel):
     userId: str
     phone: str
     onboardingCompleted: bool
+    isAdmin: bool = False
+    accountSuspended: bool = False
+    suspensionNote: Optional[str] = None
     userBiodata: UserBiodataDraftSchema
+    biodataReview: BiodataReviewStatusSchema
     privacy: PrivacySettingsSchema
     profiles: list[BiodataProfileResponse]
     shortlistedIds: list[str]

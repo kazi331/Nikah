@@ -13,6 +13,12 @@ import { InterestsPage } from '../../features/interests/InterestsPage';
 import { MessagingPage } from '../../features/messaging/MessagingPage';
 import { ProfileSettingsPage } from '../../features/settings/ProfileSettingsPage';
 
+const AdminConsolePage = React.lazy(() =>
+  import('../../features/admin/AdminConsolePage').then((module) => ({
+    default: module.AdminConsolePage,
+  }))
+);
+
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -94,6 +100,20 @@ export const AppRoutes: React.FC = () => {
           <Route path="/interests" element={<InterestsPage />} />
           <Route path="/messages" element={<MessagingPage />} />
           <Route path="/profile" element={<ProfileSettingsPage />} />
+          <Route
+            path="/admin/*"
+            element={
+              <React.Suspense
+                fallback={
+                  <div className="flex min-h-64 items-center justify-center text-sm text-[#81767A]">
+                    Loading administration console…
+                  </div>
+                }
+              >
+                <AdminConsolePage />
+              </React.Suspense>
+            }
+          />
         </Route>
 
         {/* Fallback */}

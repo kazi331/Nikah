@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Compass, Heart, Home, LogIn, MessageCircle, User, UserPlus } from 'lucide-react';
+import { BarChart3, Compass, Heart, Home, LogIn, MessageCircle, User, UserPlus } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 
@@ -12,13 +12,21 @@ export const BottomNav: React.FC = () => {
   const receivedCount = interests.filter((i) => i.status === 'received').length;
   const redirectParam = `?redirect=${encodeURIComponent(location.pathname)}`;
 
-  const items = auth.isAuthenticated
+  const memberItems = auth.isAuthenticated
     ? [
         { to: '/home', label: t.nav.home, icon: Home, badge: 0 },
         { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },
         { to: '/interests', label: t.nav.interests, icon: Heart, badge: receivedCount },
         { to: '/messages', label: t.nav.messages, icon: MessageCircle, badge: unreadMessagesCount },
         { to: '/profile', label: t.nav.profile, icon: User, badge: 0 },
+      ]
+    : null;
+  const items = memberItems
+    ? [
+        ...memberItems,
+        ...(auth.isAdmin
+          ? [{ to: '/admin', label: 'Admin', icon: BarChart3, badge: 0 }]
+          : []),
       ]
     : [
         { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },
@@ -33,7 +41,7 @@ export const BottomNav: React.FC = () => {
     >
       <div
         className={`mx-auto grid h-16 max-w-lg items-center px-1 ${
-          auth.isAuthenticated ? 'grid-cols-5' : 'grid-cols-3'
+          auth.isAuthenticated ? (auth.isAdmin ? 'grid-cols-6' : 'grid-cols-5') : 'grid-cols-3'
         }`}
       >
         {items.map(({ to, label, icon: Icon, badge }) => (

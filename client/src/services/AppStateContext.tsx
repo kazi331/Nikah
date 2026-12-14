@@ -20,6 +20,7 @@ import { nikahApi, type AuthSessionResponse, type OtpRequestResponse } from './a
 import type {
   AccountFor,
   BiodataProfile,
+  BiodataReviewStatus,
   ChatMessage,
   Conversation,
   GuardianRelation,
@@ -33,6 +34,7 @@ interface AuthState {
   isAuthenticated: boolean;
   phone: string;
   onboardingCompleted: boolean;
+  isAdmin: boolean;
 }
 
 interface AppStateContextValue {
@@ -48,6 +50,9 @@ interface AppStateContextValue {
   completeOnboarding: () => Promise<void>;
 
   userBiodata: UserBiodataDraft;
+  biodataReview: BiodataReviewStatus;
+  accountSuspended: boolean;
+  suspensionNote: string | null;
   updateUserBiodata: (patch: Partial<UserBiodataDraft>) => void;
   setAccountType: (managedBy: AccountFor, guardianRelation?: GuardianRelation) => void;
   profileCompletionPercent: number;
@@ -127,11 +132,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isAuthenticated: false,
     phone: '+880 1711 220 489',
     onboardingCompleted: false,
+    isAdmin: false,
   });
 
   const [rawProfiles, setProfiles] = useState<BiodataProfile[]>(
     apiConnected ? [] : MOCK_PROFILES
   );
+  const [biodataReview, setBiodataReview] = useState<BiodataReviewStatus>({
+    status: 'unreviewed',
+    note: null,
+    updatedAt: null,
+  });
+  const [accountSuspended, setAccountSuspended] = useState(false);
+  const [suspensionNote, setSuspensionNote] = useState<string | null>(null);
 
   const [rawUserBiodata, setUserBiodata] = useLocalStorage<UserBiodataDraft>(
     'nikah_user_biodata_v1',
@@ -232,8 +245,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isAuthenticated: true,
         phone: data.phone,
         onboardingCompleted: data.onboardingCompleted,
+        isAdmin: data.isAdmin,
       });
       setUserBiodata(data.userBiodata);
+      setBiodataReview(data.biodataReview);
+      setAccountSuspended(data.accountSuspended);
+      setSuspensionNote(data.suspensionNote);
       setPrivacy(data.privacy);
       setProfiles(data.profiles);
       setShortlistedIds(data.shortlistedIds);
@@ -372,6 +389,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isAuthenticated: true,
         phone: session.phone,
         onboardingCompleted: session.onboardingCompleted,
+        isAdmin: session.isAdmin,
       });
       await refreshFromServer();
       return session;
@@ -381,6 +399,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isAuthenticated: true,
       phone,
       onboardingCompleted: existing,
+      isAdmin: false,
     });
     return {
       accessToken: 'local-demo-token',
@@ -388,6 +407,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       userId: 'local-demo',
       phone,
       onboardingCompleted: existing,
+      isAdmin: false,
     };
   };
 
@@ -396,6 +416,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isAuthenticated: true,
       phone,
       onboardingCompleted: existingAccount,
+      isAdmin: false,
     });
   };
 
@@ -407,6 +428,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isAuthenticated: true,
         phone: session.phone,
         onboardingCompleted: session.onboardingCompleted,
+        isAdmin: session.isAdmin,
       });
       await refreshFromServer();
       return;
@@ -416,11 +438,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isAuthenticated: true,
       phone: '+880 1711 220 489',
       onboardingCompleted: true,
+      isAdmin: false,
     });
   };
 
   const logout = () => {
     clearAccessToken();
+    setBiodataReview({ status: 'unreviewed', note: null, updatedAt: null });
+    setAccountSuspended(false);
+    setSuspensionNote(null);
     setAuth((prev) => ({
       ...prev,
       isAuthenticated: false,
@@ -821,6 +847,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         logout,
         completeOnboarding,
         userBiodata,
+        biodataReview,
+        accountSuspended,
+        suspensionNote,
         updateUserBiodata,
         setAccountType,
         profileCompletionPercent,

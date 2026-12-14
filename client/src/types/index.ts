@@ -52,6 +52,12 @@ export interface PrivacySettings {
   showGuardianContactFirst: boolean;
 }
 
+export interface BiodataReviewStatus {
+  status: 'unreviewed' | 'pending' | 'approved' | 'rejected';
+  note: string | null;
+  updatedAt: string | null;
+}
+
 export interface BiodataProfile {
   id: string;
   code: string;

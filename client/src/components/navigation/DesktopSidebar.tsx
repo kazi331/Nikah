@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BadgeCheck,
+  BarChart3,
   Compass,
   Heart,
   Home,
@@ -36,6 +37,9 @@ export const DesktopSidebar: React.FC = () => {
         { to: '/interests', label: t.nav.interests, icon: Heart, badge: receivedCount },
         { to: '/messages', label: t.nav.messages, icon: MessageCircle, badge: unreadMessagesCount },
         { to: '/profile', label: t.nav.profile, icon: User, badge: 0 },
+        ...(auth.isAdmin
+          ? [{ to: '/admin', label: 'Administration', icon: BarChart3, badge: 0 }]
+          : []),
       ]
     : [
         { to: '/discover', label: t.nav.discover, icon: Compass, badge: 0 },

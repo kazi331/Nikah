@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.models.admin_models import AdminUserControl
 from app.models.models import Notification, ProfileReport, Shortlist, User, UserBlock
 from app.schemas.schemas import PrivacySettingsPatch, PrivacySettingsSchema, ReportCreateSchema
 from app.services.privacy import serialize_privacy
@@ -19,6 +20,17 @@ async def update_privacy_settings(
     db: AsyncSession = Depends(get_db),
 ):
     if payload.profileVisibility is not None:
+        control_result = await db.execute(
+            select(AdminUserControl).where(
+                AdminUserControl.user_id == current_user.id,
+                AdminUserControl.is_suspended.is_(True),
+            )
+        )
+        if control_result.scalar_one_or_none() and payload.profileVisibility != "paused":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Suspended accounts cannot change profile visibility.",
+            )
         current_user.profile_visibility = payload.profileVisibility
     if payload.photoPrivacy is not None:
         current_user.photo_privacy = payload.photoPrivacy

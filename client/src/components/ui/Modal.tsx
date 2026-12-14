@@ -2,21 +2,25 @@ import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 
 export interface ModalProps {
+  id?: string;
   open: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  size?: 'md' | 'xl';
 }
 
 export const Modal: React.FC<ModalProps> = ({
+  id,
   open,
   onClose,
   title,
   subtitle,
   children,
   footer,
+  size = 'md',
 }) => {
   useEffect(() => {
     if (!open) return;
@@ -36,6 +40,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
+      id={id}
       className="fixed inset-0 z-[80] flex items-center justify-center bg-[#38252F]/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
@@ -43,7 +48,7 @@ export const Modal: React.FC<ModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white shadow-xl"
+        className={`w-full ${size === 'xl' ? 'max-w-6xl' : 'max-w-md'} overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white shadow-xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#EFE9DF] px-6 py-5">
@@ -64,7 +69,9 @@ export const Modal: React.FC<ModalProps> = ({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="max-h-[65dvh] overflow-y-auto px-6 py-5">{children}</div>
+        <div className={`${size === 'xl' ? 'max-h-[72dvh]' : 'max-h-[65dvh]'} overflow-y-auto px-6 py-5`}>
+          {children}
+        </div>
         {footer && (
           <div className="flex items-center justify-end gap-3 border-t border-[#EFE9DF] bg-[#FAF8F5] px-6 py-4">
             {footer}

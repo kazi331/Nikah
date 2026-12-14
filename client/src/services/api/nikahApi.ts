@@ -1,6 +1,7 @@
 import { apiRequest, getAccessToken } from '../../lib/apiClient';
 import type {
   BiodataProfile,
+  BiodataReviewStatus,
   ChatMessage,
   Conversation,
   InterestRecord,
@@ -21,13 +22,18 @@ export interface AuthSessionResponse {
   userId: string;
   phone: string;
   onboardingCompleted: boolean;
+  isAdmin: boolean;
 }
 
 export interface BootstrapResponse {
   userId: string;
   phone: string;
   onboardingCompleted: boolean;
+  isAdmin: boolean;
+  accountSuspended: boolean;
+  suspensionNote: string | null;
   userBiodata: UserBiodataDraft;
+  biodataReview: BiodataReviewStatus;
   privacy: PrivacySettings;
   profiles: BiodataProfile[];
   shortlistedIds: string[];

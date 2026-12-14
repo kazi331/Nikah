@@ -18,24 +18,22 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ className = 
         type="button"
         onClick={() => setLanguage('bn')}
         aria-pressed={language === 'bn'}
-        className={`min-h-[34px] rounded-full px-3 py-1 transition-colors whitespace-nowrap shrink-0 ${
-          language === 'bn'
+        className={`min-h-[34px] rounded-full px-3 py-1 transition-colors whitespace-nowrap shrink-0 ${language === 'bn'
             ? 'bg-[#762F43] text-white'
             : 'text-[#81767A] hover:text-[#30242A]'
-        }`}
+          }`}
       >
-        বাংলা
+        BN
       </button>
       <span aria-hidden="true" className="h-3.5 w-px bg-[#E6DDD3]" />
       <button
         type="button"
         onClick={() => setLanguage('en')}
         aria-pressed={language === 'en'}
-        className={`min-h-[34px] rounded-full px-3 py-1 transition-colors whitespace-nowrap shrink-0 ${
-          language === 'en'
+        className={`min-h-[34px] rounded-full px-3 py-1 transition-colors whitespace-nowrap shrink-0 ${language === 'en'
             ? 'bg-[#762F43] text-white'
             : 'text-[#81767A] hover:text-[#30242A]'
-        }`}
+          }`}
       >
         EN
       </button>

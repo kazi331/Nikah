@@ -78,6 +78,24 @@ uv run fastapi dev
 
 The API is available at [http://localhost:8000](http://localhost:8000); interactive documentation is at [http://localhost:8000/docs](http://localhost:8000/docs).
 
+### Administration console
+
+The authenticated administration console is available at `/admin`. To grant access, add the
+administrator's verified account phone number in normalized `+880...` format to the backend's
+comma-separated `ADMIN_PHONES` environment variable, then restart the API. Admin privileges are
+checked by the API on every administration request; the client navigation flag is informational
+only. Apply Alembic migrations through `0005_admin_console` before using its persisted controls.
+
+The console includes member and signup analytics, biodata review, safety-report decisions, account
+suspension/reinstatement, discovery and review-policy settings, and an audit history. Requiring
+biodata review holds unreviewed and subsequently edited profiles out of discovery until approval.
+Moderators must open and inspect the complete biodata before approving, returning, suspending, or
+reinstating an account; profile-detail access and moderation decisions are audited. Decisions
+create a member notification, and the profile settings page shows the current review status and
+moderator note. Returning biodata and suspending an account require an administrator note; returned
+profiles cannot be suspended.
+Disabling discovery hides profiles from discovery and profile-detail requests without deleting data.
+
 ### Verify the frontend
 
 ```bash

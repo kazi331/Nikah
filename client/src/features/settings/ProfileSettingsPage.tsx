@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  BadgeCheck,
+  CircleAlert,
+  Clock3,
   Edit3,
   Eye,
   Globe,
@@ -8,6 +11,7 @@ import {
   LogOut,
   Phone,
   ShieldCheck,
+  ShieldAlert,
   Smartphone,
   UserX,
 } from 'lucide-react';
@@ -30,9 +34,14 @@ export const ProfileSettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const { t, localize, formatNum, formatHt } = useLanguage();
   const {
+    apiConnected,
     auth,
     logout,
+    refreshFromServer,
     userBiodata,
+    biodataReview,
+    accountSuspended,
+    suspensionNote,
     privacy,
     updatePrivacy,
     blockedIds,
@@ -43,6 +52,10 @@ export const ProfileSettingsPage: React.FC = () => {
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
+
+  useEffect(() => {
+    if (apiConnected) void refreshFromServer();
+  }, [apiConnected, refreshFromServer]);
 
   const divisionObj = BANGLADESH_DIVISIONS.find((d) => d.id === userBiodata.division);
   const districtObj = divisionObj?.districts.find((d) => d.id === userBiodata.district);
@@ -57,6 +70,34 @@ export const ProfileSettingsPage: React.FC = () => {
     logout();
     navigate('/');
   };
+
+  const reviewPresentation = {
+    approved: {
+      label: 'Biodata approved',
+      description: 'An administrator reviewed and approved your biodata.',
+      icon: BadgeCheck,
+      className: 'border-[#CFE2D1] bg-[#F1F7F1] text-[#3D6F48]',
+    },
+    rejected: {
+      label: 'Changes requested',
+      description: 'Please update your biodata using the moderator feedback below, then submit it again.',
+      icon: CircleAlert,
+      className: 'border-[#EACACA] bg-[#FFF5F4] text-[#8D3434]',
+    },
+    pending: {
+      label: 'Biodata under review',
+      description: 'Your latest biodata changes are waiting for an administrator to review.',
+      icon: Clock3,
+      className: 'border-[#EADBC8] bg-[#FFFCF7] text-[#8A641D]',
+    },
+    unreviewed: {
+      label: 'Not reviewed yet',
+      description: 'Your biodata has not yet been reviewed by an administrator.',
+      icon: Clock3,
+      className: 'border-[#E8E0D6] bg-[#FBF9F6] text-[#65585D]',
+    },
+  }[biodataReview.status];
+  const ReviewIcon = reviewPresentation.icon;
 
   return (
     <div className="space-y-6 py-5 lg:py-8">
@@ -118,6 +159,49 @@ export const ProfileSettingsPage: React.FC = () => {
         </div>
       </section>
 
+      {accountSuspended && (
+        <section
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-[#EACACA] bg-[#FFF5F4] p-4 text-[#8D3434]"
+        >
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <h2 className="text-sm font-semibold">Account suspended</h2>
+            <p className="mt-1 text-sm leading-relaxed">
+              An administrator has suspended your account. Your biodata review result is shown separately below.
+            </p>
+            {suspensionNote && (
+              <div className="mt-3 rounded-xl border border-current/15 bg-white/70 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide">Suspension note</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{suspensionNote}</p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      <section
+        aria-live="polite"
+        className={`rounded-2xl border p-4 sm:flex sm:items-start sm:gap-3 ${reviewPresentation.className}`}
+      >
+        <ReviewIcon className="mb-2 h-5 w-5 shrink-0 sm:mb-0" />
+        <div>
+          <h2 className="text-sm font-semibold">{reviewPresentation.label}</h2>
+          <p className="mt-1 text-sm leading-relaxed">{reviewPresentation.description}</p>
+          {biodataReview.note && (
+            <div className="mt-3 rounded-xl border border-current/15 bg-white/70 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide">Moderator note</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{biodataReview.note}</p>
+            </div>
+          )}
+          {biodataReview.updatedAt && (
+            <p className="mt-2 text-xs opacity-80">
+              Updated {new Date(biodataReview.updatedAt).toLocaleString()}
+            </p>
+          )}
+        </div>
+      </section>
+
       {/* Trust & Verification Transparency */}
       <section className="rounded-3xl border border-[#E8E0D6] bg-white p-5 sm:p-6">
         <div className="mb-4 flex items-center gap-2.5">
@@ -129,7 +213,7 @@ export const ProfileSettingsPage: React.FC = () => {
         <VerificationBadge
           verification={{
             identityVerified: false,
-            biodataReviewed: true,
+            biodataReviewed: biodataReview.status === 'approved',
             phoneVerified: true,
           }}
           variant="detailed"
