@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://nikah-pearl-eight.vercel.app"
     OTP_MODE: str = "dev"  # "dev" or "sms"
-    ADMIN_USER_IDS: str = ""
+    ADMIN_USER_IDS: str = "e6f6300a-96fa-4e3a-a87b-0b502c21eeae"
 
     @field_validator("DATABASE_URL")
     @classmethod
