@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -8,6 +8,7 @@ import {
   Lock,
   LogIn,
   MessageCircle,
+  ShieldCheck,
   Sparkles,
   User,
   UserPlus,
@@ -18,13 +19,36 @@ import { NikahLogo } from '../shared/NikahLogo';
 import { LanguageSwitcher } from '../shared/LanguageSwitcher';
 import { PWAInstallButton } from '../shared/PWAInstallButton';
 import { Avatar } from '../ui/Avatar';
+import { adminApi } from '../../services/api/adminApi';
 
 export const DesktopSidebar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, formatNum } = useLanguage();
-  const { auth, userBiodata, unreadMessagesCount, interests, profileCompletionPercent } =
+  const { auth, apiConnected, userBiodata, unreadMessagesCount, interests, profileCompletionPercent } =
     useAppState();
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!auth.isAuthenticated || !apiConnected) {
+      setIsAdmin(false);
+      return () => {
+        active = false;
+      };
+    }
+    void adminApi.getIdentity().then(
+      () => {
+        if (active) setIsAdmin(true);
+      },
+      () => {
+        if (active) setIsAdmin(false);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [auth.isAuthenticated, apiConnected]);
 
   const receivedCount = interests.filter((i) => i.status === 'received').length;
   const redirectParam = `?redirect=${encodeURIComponent(location.pathname)}`;
@@ -146,6 +170,21 @@ export const DesktopSidebar: React.FC = () => {
             )}
           </NavLink>
         ))}
+        {isAdmin && (
+          <NavLink
+            to="/admin"
+            className={({ isActive }) =>
+              `flex min-h-[48px] items-center gap-3 rounded-2xl px-4 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-[#762F43] text-white font-semibold shadow-xs'
+                  : 'text-[#55474D] hover:bg-[#F7F4EF] hover:text-[#30242A]'
+              }`
+            }
+          >
+            <ShieldCheck className="h-5 w-5 shrink-0" />
+            <span>Admin workspace</span>
+          </NavLink>
+        )}
       </nav>
 
       {/* Subtle footer with PWA install & honest demo note */}

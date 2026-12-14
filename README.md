@@ -78,6 +78,12 @@ uv run fastapi dev
 
 The API is available at [http://localhost:8000](http://localhost:8000); interactive documentation is at [http://localhost:8000/docs](http://localhost:8000/docs).
 
+### Admin workspace
+
+The admin workspace is available at `/admin` after signing in. Access is restricted by the backend to user IDs listed in `ADMIN_USER_IDS` (comma-separated); obtain an account's `userId` from its authentication response, then set the allowlist in the backend environment and restart the API. Apply the database migrations before using admin tools.
+
+Administrators can view platform analytics, search and manage member accounts, approve or reject biodata, resolve safety reports, change discovery and review settings, and inspect an append-only admin activity log. Admin actions are persisted in the database and checked server-side; hiding the admin navigation link is not used as authorization.
+
 ### Verify the frontend
 
 ```bash

@@ -3,11 +3,13 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user, get_optional_current_user
+from app.models.admin_models import AdminSetting, BiodataReview
 from app.models.models import BiodataProfile, Interest, User, UserBlock
 from app.schemas.schemas import BiodataProfileResponse, UserBiodataDraftSchema
 from app.services.blurred_assets import compress_photo_data_url
@@ -107,6 +109,25 @@ async def update_my_biodata(
     if payload.onboardingCompleted is True:
         current_user.onboarding_completed = True
 
+    review_setting = await db.get(AdminSetting, "require_biodata_review")
+    if review_setting and review_setting.value:
+        review = await db.get(BiodataReview, profile.id)
+        if not review:
+            review = BiodataReview(
+                profile_id=profile.id,
+                status="pending",
+                previous_visibility=payload.profileVisibility,
+            )
+            db.add(review)
+        elif review.status != "pending":
+            review.status = "pending"
+            review.note = None
+            review.previous_visibility = payload.profileVisibility
+            review.reviewed_by = None
+            review.updated_at = datetime.now(timezone.utc)
+        current_user.profile_visibility = "paused"
+        current_user.biodata_reviewed_at = None
+
     await db.commit()
     await db.refresh(profile)
     invalidate_public_discovery_cache()
@@ -130,6 +151,13 @@ async def discover_biodata(
     current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    discovery_setting = await db.get(AdminSetting, "discovery_enabled")
+    if discovery_setting and not discovery_setting.value:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Profile discovery is temporarily unavailable.",
+        )
+
     cache_key: Optional[tuple] = None
     if current_user is None:
         cache_key = (
