@@ -16,6 +16,7 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ProfileCard } from '../../components/shared/ProfileCard';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
+import { Skeleton } from '../../components/ui/Skeleton';
 
 const DEFAULT_FILTERS: DiscoveryFilters = {
   query: '',
@@ -217,7 +218,27 @@ export const DiscoverPage: React.FC = () => {
 
       {/* Results Grid */}
       {isHydrating && visibleProfiles.length === 0 ? (
-        <div className="py-16 text-center text-sm text-[#81767A]">{t.common.loading}</div>
+        <div
+          role="status"
+          aria-label={t.common.loading}
+          className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          <span className="sr-only">{t.common.loading}</span>
+          {Array.from({ length: 6 }, (_, index) => (
+            <article key={index} aria-hidden="true" className="overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white">
+              <Skeleton className="aspect-[4/3] w-full rounded-none" />
+              <div className="space-y-3 p-4">
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-3 w-1/2" />
+                <div className="flex gap-2 pt-1">
+                  <Skeleton className="h-6 w-20 rounded-full" />
+                  <Skeleton className="h-6 w-24 rounded-full" />
+                </div>
+                <Skeleton className="h-10 w-full rounded-xl" />
+              </div>
+            </article>
+          ))}
+        </div>
       ) : filteredProfiles.length === 0 ? (
         <EmptyState
           icon={<Compass className="h-6 w-6" />}

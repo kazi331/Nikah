@@ -17,6 +17,7 @@ import { VerificationBadge } from '../../components/ui/VerificationBadge';
 import { LanguageSwitcher } from '../../components/shared/LanguageSwitcher';
 import { NotificationsSheet } from '../../components/shared/NotificationsSheet';
 import { Button } from '../../components/ui/Button';
+import { Skeleton } from '../../components/ui/Skeleton';
 
 export const HomeDashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -25,6 +26,7 @@ export const HomeDashboardPage: React.FC = () => {
     auth,
     userBiodata,
     visibleProfiles,
+    isHydrating,
     getInterestForProfile,
     unreadNotificationsCount,
   } = useAppState();
@@ -47,6 +49,10 @@ export const HomeDashboardPage: React.FC = () => {
     () => [...visibleProfiles].sort((a, b) => a.joinedDaysAgo - b.joinedDaysAgo).slice(0, 4),
     [visibleProfiles]
   );
+
+  if (isHydrating && visibleProfiles.length === 0) {
+    return <HomeDashboardSkeleton />;
+  }
 
   return (
     <div className="space-y-7 py-5 lg:py-8">
@@ -242,3 +248,92 @@ export const HomeDashboardPage: React.FC = () => {
     </div>
   );
 };
+
+const HomeDashboardSkeleton: React.FC = () => (
+  <div role="status" aria-label="Loading home dashboard" className="space-y-7 py-5 lg:py-8">
+    <span className="sr-only">Loading home dashboard…</span>
+
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-5 w-36 max-w-[55vw]" />
+        </div>
+      </div>
+      <Skeleton className="h-11 w-11 shrink-0 rounded-full" />
+    </div>
+
+    <section className="space-y-4 rounded-[26px] border border-[#E8E0D6] bg-white p-5 sm:p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <Skeleton className="h-[76px] w-[76px] shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="flex gap-2">
+            <Skeleton className="h-6 w-24 rounded-full" />
+            <Skeleton className="h-6 w-28 rounded-full" />
+          </div>
+          <Skeleton className="h-6 w-3/4 max-w-sm" />
+          <Skeleton className="h-4 w-full max-w-md" />
+        </div>
+        <Skeleton className="h-10 w-36 rounded-full" />
+      </div>
+      <div className="flex flex-wrap gap-2 border-t border-[#EFE9DF] pt-4">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} className="h-9 w-28 rounded-2xl" />
+        ))}
+      </div>
+    </section>
+
+    {[2, 3].map((count, sectionIndex) => (
+      <section key={sectionIndex} className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <Skeleton className="h-7 w-44 max-w-[60%]" />
+          <Skeleton className="h-4 w-16" />
+        </div>
+        <div className={`grid grid-cols-1 gap-5 ${count === 2 ? 'md:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
+          {Array.from({ length: count }, (_, index) => (
+            <article key={index} className="overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white">
+              <Skeleton className="aspect-[4/3] w-full" />
+              <div className="space-y-3 p-4">
+                <Skeleton className="h-5 w-2/3" />
+                <Skeleton className="h-3 w-1/2" />
+                <div className="flex gap-2">
+                  <Skeleton className="h-6 w-20 rounded-full" />
+                  <Skeleton className="h-6 w-24 rounded-full" />
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    ))}
+
+    <section className="space-y-4">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-7 w-40 max-w-[60%]" />
+        <Skeleton className="h-4 w-16" />
+      </div>
+      <div className="overflow-hidden rounded-3xl border border-[#E8E0D6] bg-white">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div key={index} className="flex items-center gap-3.5 border-b border-[#EFE9DF] px-4 py-4 last:border-b-0 sm:px-5">
+            <Skeleton className="h-12 w-12 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-3 w-3/4" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section className="flex items-center gap-4 rounded-3xl border border-[#E8E0D6] bg-white p-5 sm:p-6">
+      <Skeleton className="h-11 w-11 shrink-0 rounded-2xl" />
+      <div className="min-w-0 flex-1 space-y-2">
+        <Skeleton className="h-5 w-40 max-w-full" />
+        <Skeleton className="h-4 w-full max-w-md" />
+      </div>
+      <Skeleton className="hidden h-11 w-36 rounded-full sm:block" />
+    </section>
+  </div>
+);

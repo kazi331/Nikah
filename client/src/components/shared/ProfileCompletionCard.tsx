@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   BadgeCheck,
   Camera,
   Check,
+  ChevronDown,
   GraduationCap,
   HeartHandshake,
   Plus,
@@ -96,6 +97,8 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
   const navigate = useNavigate();
   const { t, formatNum } = useLanguage();
   const { userBiodata, profileCompletionPercent } = useAppState();
+  const [pillarsExpanded, setPillarsExpanded] = useState(false);
+  const pillarsId = useId();
 
   const pillars = useMemo(
     () => buildPillars(userBiodata, t.home.profileCompletionPillars),
@@ -107,6 +110,45 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
   const remainingCount = totalCount - completedCount;
   const isComplete = profileCompletionPercent >= 100 && remainingCount === 0;
   const nextIncompleteStep = pillars.find((p) => !p.done)?.step ?? 1;
+  const renderPillars = () =>
+    pillars.map((pillar) => {
+      const Icon = pillar.icon;
+      return (
+        <button
+          key={pillar.key}
+          type="button"
+          onClick={() => navigate(`/profile/edit?step=${pillar.step}`)}
+          className={`group inline-flex items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-xs font-medium transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] ${
+            pillar.done
+              ? 'border-[#CFE0D3] bg-white/85 text-[#2F553B] hover:border-[#A7C8AF] hover:bg-white'
+              : 'border-[#E5D3BE] bg-white/90 text-[#4B3D42] hover:border-[#762F43]/45 hover:bg-white'
+          }`}
+        >
+          <span
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-xl transition-colors ${
+              pillar.done
+                ? 'bg-[#E5F1E8] text-[#3D7A52]'
+                : 'bg-[#F7EAEE] text-[#762F43] group-hover:bg-[#762F43] group-hover:text-white'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </span>
+          <span className="whitespace-nowrap">{pillar.label}</span>
+          <span
+            aria-hidden="true"
+            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
+              pillar.done ? 'bg-[#3D7A52] text-white' : 'bg-[#EFE4D6] text-[#762F43]'
+            }`}
+          >
+            {pillar.done ? (
+              <Check className="h-2.5 w-2.5 stroke-[3]" />
+            ) : (
+              <Plus className="h-2.5 w-2.5 stroke-[2.5]" />
+            )}
+          </span>
+        </button>
+      );
+    });
 
   if (variant === 'compact') {
     return (
@@ -266,7 +308,7 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
         <button
           type="button"
           onClick={() => navigate(`/profile/edit?step=${isComplete ? 9 : nextIncompleteStep}`)}
-          className={`group inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold shadow-sm transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:text-sm ${
+          className={`group inline-flex shrink-0 self-start items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow-sm transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:self-center sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm ${
             isComplete
               ? 'bg-white text-[#2F6140] ring-1 ring-[#BBD5C1] hover:bg-[#F5FAF6] focus-visible:ring-[#3D7A52]'
               : 'bg-[#762F43] text-white hover:bg-[#612436] focus-visible:ring-[#762F43]'
@@ -274,61 +316,51 @@ export const ProfileCompletionCard: React.FC<ProfileCompletionCardProps> = ({
         >
           <span>{isComplete ? t.home.reviewBiodata : t.home.completeNow}</span>
           <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+            className={`flex h-4 w-4 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 sm:h-5 sm:w-5 ${
               isComplete ? 'bg-[#E3F0E6] text-[#2F6140]' : 'bg-white/20 text-white'
             }`}
           >
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <ArrowUpRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
           </span>
         </button>
       </div>
 
       {/* Fresh-iconic Pillar Breakdown Strip */}
       <div
-        className={`relative mt-4 flex flex-wrap items-center gap-2 border-t pt-3.5 ${
+        className={`relative mt-3 border-t pt-2.5 sm:mt-4 sm:pt-3.5 ${
           isComplete ? 'border-[#D7E6DA]' : 'border-[#E6D6C3]/80'
         }`}
       >
-        {pillars.map((pillar) => {
-          const Icon = pillar.icon;
-          return (
-            <button
-              key={pillar.key}
-              type="button"
-              onClick={() => navigate(`/profile/edit?step=${pillar.step}`)}
-              className={`group inline-flex items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-xs font-medium transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43] ${
-                pillar.done
-                  ? 'border-[#CFE0D3] bg-white/85 text-[#2F553B] hover:border-[#A7C8AF] hover:bg-white'
-                  : 'border-[#E5D3BE] bg-white/90 text-[#4B3D42] hover:border-[#762F43]/45 hover:bg-white'
+        <div className="hidden flex-wrap items-center gap-2 sm:flex">
+          {renderPillars()}
+        </div>
+        <div className="sm:hidden">
+          <button
+            type="button"
+            aria-expanded={pillarsExpanded}
+            aria-controls={pillarsId}
+            onClick={() => setPillarsExpanded((expanded) => !expanded)}
+            className="flex min-h-9 w-full items-center justify-between gap-3 rounded-xl px-1 text-left text-xs font-semibold text-[#4B3D42] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#762F43]"
+          >
+            <span>
+              {t.home.profileCompletionStepsDone
+                .replace('{done}', formatNum(completedCount))
+                .replace('{total}', formatNum(totalCount))}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-[#762F43] transition-transform ${
+                pillarsExpanded ? 'rotate-180' : ''
               }`}
-            >
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                  pillar.done
-                    ? 'bg-[#E5F1E8] text-[#3D7A52]'
-                    : 'bg-[#F7EAEE] text-[#762F43] group-hover:bg-[#762F43] group-hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-              </span>
-              <span className="whitespace-nowrap">{pillar.label}</span>
-              <span
-                aria-hidden="true"
-                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
-                  pillar.done
-                    ? 'bg-[#3D7A52] text-white'
-                    : 'bg-[#EFE4D6] text-[#762F43]'
-                }`}
-              >
-                {pillar.done ? (
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                ) : (
-                  <Plus className="h-2.5 w-2.5 stroke-[2.5]" />
-                )}
-              </span>
-            </button>
-          );
-        })}
+            />
+          </button>
+          <div
+            id={pillarsId}
+            hidden={!pillarsExpanded}
+            className="flex flex-wrap gap-2 pb-1 pt-2"
+          >
+            {renderPillars()}
+          </div>
+        </div>
       </div>
     </section>
   );

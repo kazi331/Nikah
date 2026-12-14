@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Compass, Heart, ShieldCheck, Users, Lock } from 'lucide-react';
+import { ArrowRight, Compass, Heart, LoaderCircle, ShieldCheck, Users, Lock } from 'lucide-react';
 import { ASSETS } from '../../data/mockProfiles';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
@@ -15,13 +15,17 @@ export const WelcomePage: React.FC = () => {
   const { t } = useLanguage();
   const { loginAsDemoUser } = useAppState();
   const { showToast } = useToast();
+  const [isDemoLogin, setIsDemoLogin] = useState(false);
 
   const handleQuickDemo = async () => {
+    setIsDemoLogin(true);
     try {
       await loginAsDemoUser();
       navigate('/home');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to connect to server.', 'error');
+    } finally {
+      setIsDemoLogin(false);
     }
   };
 
@@ -105,9 +109,12 @@ export const WelcomePage: React.FC = () => {
               <div className="pt-2">
                 <button
                   type="button"
+                  disabled={isDemoLogin}
+                  aria-busy={isDemoLogin}
                   onClick={handleQuickDemo}
-                  className="text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline disabled:opacity-60"
                 >
+                  {isDemoLogin && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
                   {t.auth.quickDemoLogin}
                 </button>
               </div>
@@ -196,9 +203,12 @@ export const WelcomePage: React.FC = () => {
             <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
               <button
                 type="button"
+                disabled={isDemoLogin}
+                aria-busy={isDemoLogin}
                 onClick={handleQuickDemo}
-                className="text-sm font-semibold text-[#762F43] underline-offset-4 hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#762F43] underline-offset-4 hover:underline disabled:opacity-60"
               >
+                {isDemoLogin && <LoaderCircle className="h-4 w-4 animate-spin" />}
                 {t.auth.quickDemoLogin} →
               </button>
               <PWAInstallButton compact />

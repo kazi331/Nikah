@@ -12,6 +12,7 @@ import { BiodataDetailPage } from '../../features/biodata/BiodataDetailPage';
 import { InterestsPage } from '../../features/interests/InterestsPage';
 import { MessagingPage } from '../../features/messaging/MessagingPage';
 import { ProfileSettingsPage } from '../../features/settings/ProfileSettingsPage';
+import { Skeleton } from '../../components/ui/Skeleton';
 
 const AdminConsolePage = React.lazy(() =>
   import('../../features/admin/AdminConsolePage').then((module) => ({
@@ -105,8 +106,27 @@ export const AppRoutes: React.FC = () => {
             element={
               <React.Suspense
                 fallback={
-                  <div className="flex min-h-64 items-center justify-center text-sm text-[#81767A]">
-                    Loading administration console…
+                  <div role="status" aria-label="Loading administration console" className="space-y-6 py-6">
+                    <span className="sr-only">Loading administration console…</span>
+                    <div className="space-y-3">
+                      <Skeleton className="h-6 w-36 rounded-full" />
+                      <Skeleton className="h-10 w-64 max-w-full" />
+                      <Skeleton className="h-4 w-full max-w-xl" />
+                    </div>
+                    <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+                      <Skeleton className="h-56 rounded-2xl" />
+                      <div className="space-y-5">
+                        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                          {Array.from({ length: 4 }, (_, index) => (
+                            <Skeleton key={index} className="h-28 rounded-2xl" />
+                          ))}
+                        </div>
+                        <div className="grid gap-5 xl:grid-cols-2">
+                          <Skeleton className="h-64 rounded-3xl" />
+                          <Skeleton className="h-64 rounded-3xl" />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 }
               >

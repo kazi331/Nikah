@@ -1,4 +1,66 @@
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, getAccessToken } from '../../lib/apiClient';
+
+const ADMIN_CACHE_TTL_MS = 30_000;
+const ADMIN_CACHE_LIMIT = 100;
+let adminCacheGeneration = 0;
+let adminCacheToken = getAccessToken();
+const adminCache = new Map<string, { value: unknown; updatedAt: number }>();
+const inFlightAdminRequests = new Map<string, Promise<unknown>>();
+
+function clearCacheForTokenChange(): void {
+  const token = getAccessToken();
+  if (token !== adminCacheToken) {
+    adminCacheToken = token;
+    invalidateAdminCache();
+  }
+}
+
+export function readAdminCache<T>(key: string): T | undefined {
+  clearCacheForTokenChange();
+  return adminCache.get(key)?.value as T | undefined;
+}
+
+export function requestAdminCache<T>(
+  key: string,
+  request: () => Promise<T>,
+  forceRefresh = false
+): Promise<T> {
+  clearCacheForTokenChange();
+  const cached = adminCache.get(key);
+  if (!forceRefresh && cached && Date.now() - cached.updatedAt < ADMIN_CACHE_TTL_MS) {
+    return Promise.resolve(cached.value as T);
+  }
+
+  const inFlight = inFlightAdminRequests.get(key);
+  if (inFlight) return inFlight as Promise<T>;
+
+  const generation = adminCacheGeneration;
+  const pendingRequest = request()
+    .then((value) => {
+      if (generation === adminCacheGeneration) {
+        adminCache.set(key, { value, updatedAt: Date.now() });
+        if (adminCache.size > ADMIN_CACHE_LIMIT) {
+          const oldestKey = adminCache.keys().next().value;
+          if (oldestKey) adminCache.delete(oldestKey);
+        }
+      }
+      return value;
+    })
+    .finally(() => {
+      if (inFlightAdminRequests.get(key) === pendingRequest) {
+        inFlightAdminRequests.delete(key);
+      }
+    });
+
+  inFlightAdminRequests.set(key, pendingRequest);
+  return pendingRequest;
+}
+
+export function invalidateAdminCache(): void {
+  adminCacheGeneration += 1;
+  adminCache.clear();
+  inFlightAdminRequests.clear();
+}
 
 export interface AdminMetrics {
   users_total: number;

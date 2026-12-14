@@ -1,4 +1,3 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -13,6 +12,7 @@ import {
   Flag,
   LoaderCircle,
   LockKeyhole,
+  RefreshCw,
   Search,
   Settings2,
   Shield,
@@ -20,12 +20,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { ApiError } from '../../lib/apiClient';
-import { useToast } from '../../components/ui/Toast';
 import { Modal } from '../../components/ui/Modal';
+import { Skeleton } from '../../components/ui/Skeleton';
+import { useToast } from '../../components/ui/Toast';
+import { ApiError } from '../../lib/apiClient';
 import {
   adminApi,
+  invalidateAdminCache,
+  readAdminCache,
+  requestAdminCache,
   type AdminActivity,
   type AdminAuditRecord,
   type AdminMetrics,
@@ -54,12 +59,12 @@ const EMPTY_SETTINGS: AdminSettings = {
   require_biodata_review: false,
 };
 
-const navItems: Array<{ section: Section; label: string; icon: typeof BarChart3 }> = [
-  { section: 'overview', label: 'Overview & analytics', icon: BarChart3 },
-  { section: 'profiles', label: 'Biodata review', icon: FileCheck2 },
-  { section: 'reports', label: 'Safety reports', icon: Flag },
-  { section: 'settings', label: 'Platform settings', icon: Settings2 },
-  { section: 'audit', label: 'Audit history', icon: ClipboardList },
+const navItems: Array<{ section: Section; label: string; shortLabel: string; icon: typeof BarChart3 }> = [
+  { section: 'overview', label: 'Overview & analytics', shortLabel: 'Overview', icon: BarChart3 },
+  { section: 'profiles', label: 'Biodata review', shortLabel: 'Review', icon: FileCheck2 },
+  { section: 'reports', label: 'Safety reports', shortLabel: 'Reports', icon: Flag },
+  { section: 'settings', label: 'Platform settings', shortLabel: 'Settings', icon: Settings2 },
+  { section: 'audit', label: 'Audit history', shortLabel: 'Audit', icon: ClipboardList },
 ];
 
 function getSection(pathname: string): Section {
@@ -207,6 +212,29 @@ const MetricCard: React.FC<{
   );
 };
 
+const AdminWorkspaceSkeleton: React.FC = () => (
+  <div role="status" aria-label="Loading administration data" className="space-y-5">
+    <span className="sr-only">Loading administration data…</span>
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="space-y-4 rounded-3xl border border-[#E8E0D6] bg-white p-5">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-8 w-1/3" />
+          <Skeleton className="h-3 w-full" />
+        </div>
+      ))}
+    </div>
+    <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
+      <Skeleton className="h-72 rounded-3xl" />
+      <Skeleton className="h-72 rounded-3xl" />
+    </div>
+    <div className="grid gap-5 xl:grid-cols-2">
+      <Skeleton className="h-52 rounded-3xl" />
+      <Skeleton className="h-52 rounded-3xl" />
+    </div>
+  </div>
+);
+
 export const AdminConsolePage: React.FC = () => {
   const { pathname } = useLocation();
   const section = getSection(pathname);
@@ -217,49 +245,113 @@ export const AdminConsolePage: React.FC = () => {
   const [audit, setAudit] = useState<AdminAuditRecord[]>([]);
   const [settings, setSettings] = useState<AdminSettings>(EMPTY_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [profileStatus, setProfileStatus] = useState<ProfileStatus>('pending');
   const [reportStatus, setReportStatus] = useState('open');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
+  const loadedViewKey = useRef('');
+  const activeLoadId = useRef(0);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+
+  const loadData = useCallback(async (forceRefresh = false, searchOverride?: string) => {
+    const loadId = ++activeLoadId.current;
+    const query = searchOverride ?? debouncedSearch;
+    const viewKey =
+      section === 'profiles'
+        ? `profiles:${profileStatus}:${query}`
+        : section === 'reports'
+          ? `reports:${reportStatus}`
+          : section;
+    const primaryCacheKey =
+      section === 'profiles'
+        ? `profiles:${profileStatus}:${query}`
+        : section === 'reports'
+          ? `reports:${reportStatus}`
+          : section;
+    const hasViewData =
+      loadedViewKey.current === viewKey || readAdminCache(primaryCacheKey) !== undefined;
+    setLoading(!hasViewData);
+    setRefreshing(hasViewData);
     setError('');
     try {
+      const tasks: Promise<unknown>[] = [];
+      const loadResource = <T,>(
+        key: string,
+        request: () => Promise<T>,
+        update: (value: T) => void
+      ) => {
+        const cached = readAdminCache<T>(key);
+        if (cached !== undefined) update(cached);
+        tasks.push(
+          requestAdminCache(key, request, forceRefresh).then((value) => {
+            if (activeLoadId.current === loadId) update(value);
+            return value;
+          })
+        );
+      };
+
       if (section === 'overview') {
-        const [data, queue, openReports] = await Promise.all([
-          adminApi.getOverview(),
-          adminApi.getProfiles('', 'pending'),
-          adminApi.getReports('open'),
-        ]);
-        setOverview(data);
-        setSettings(data.settings);
-        setProfiles(queue.slice(0, 5));
-        setReports(openReports.slice(0, 5));
+        loadResource('overview', () => adminApi.getOverview(), (data) => {
+          setOverview(data);
+          setSettings(data.settings);
+        });
+        loadResource('profiles:pending:', () => adminApi.getProfiles('', 'pending'), (queue) => {
+          setProfiles(queue.slice(0, 5));
+        });
+        loadResource('reports:open', () => adminApi.getReports('open'), (openReports) => {
+          setReports(openReports.slice(0, 5));
+        });
       } else if (section === 'profiles') {
-        setProfiles(await adminApi.getProfiles(search, profileStatus));
+        loadResource(`profiles:${profileStatus}:${query}`, () => adminApi.getProfiles(query, profileStatus), setProfiles);
       } else if (section === 'reports') {
-        setReports(await adminApi.getReports(reportStatus));
+        loadResource(`reports:${reportStatus}`, () => adminApi.getReports(reportStatus), setReports);
       } else if (section === 'settings') {
-        setSettings(await adminApi.getSettings());
+        loadResource('settings', () => adminApi.getSettings(), setSettings);
       } else {
-        setAudit(await adminApi.getAudit());
+        loadResource('audit', () => adminApi.getAudit(), setAudit);
       }
+      await Promise.all(tasks);
+      if (activeLoadId.current === loadId) loadedViewKey.current = viewKey;
     } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? caught.detail
-          : 'Unable to load the administration console. Please try again.'
-      );
+      if (activeLoadId.current === loadId) {
+        setError(
+          caught instanceof ApiError
+            ? caught.detail
+            : 'Unable to load the administration console. Please try again.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (activeLoadId.current === loadId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [profileStatus, reportStatus, search, section]);
+  }, [debouncedSearch, profileStatus, reportStatus, section]);
 
   useEffect(() => {
     void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'visible') void loadData();
+    };
+    window.addEventListener('focus', refreshIfStale);
+    document.addEventListener('visibilitychange', refreshIfStale);
+    const interval = window.setInterval(refreshIfStale, 60_000);
+    return () => {
+      window.removeEventListener('focus', refreshIfStale);
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.clearInterval(interval);
+    };
   }, [loadData]);
 
   const runAction = useCallback(
@@ -269,7 +361,8 @@ export const AdminConsolePage: React.FC = () => {
       try {
         await action();
         showToast(success);
-        await loadData();
+        invalidateAdminCache();
+        await loadData(true);
       } catch (caught) {
         const message =
           caught instanceof ApiError ? caught.detail : 'The action could not be completed.';
@@ -287,149 +380,171 @@ export const AdminConsolePage: React.FC = () => {
     () => navItems.find((item) => item.section === section)?.label ?? navItems[0].label,
     [section]
   );
+  const sectionDescription = {
+    overview: 'Member growth, moderation workload, and platform health at a glance.',
+    profiles: 'Review complete biodata before making moderation decisions.',
+    reports: 'Investigate member safety concerns and record clear outcomes.',
+    settings: 'Manage discovery access and biodata review policy.',
+    audit: 'Trace moderation decisions, account actions, and policy changes.',
+  }[section];
+  const isListSection = section === 'profiles' || section === 'reports';
+  const showHeaderRefreshState = !isListSection && (refreshing || loading);
 
   return (
-    <div className="space-y-6 py-6 sm:py-8">
-      <header className="flex flex-col justify-between gap-4 border-b border-[#E8E0D6] pb-5 sm:flex-row sm:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#762F43]">
-            <Shield className="h-4 w-4" /> NIKAH administration
+    <div className="space-y-6 py-5 sm:space-y-8 sm:py-8">
+      <header className="flex flex-col justify-between gap-5 border-b border-[#E8E0D6] pb-5 sm:flex-row sm:items-end">
+        <div className="min-w-0">
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#E8D8D0] bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#762F43]">
+            <Shield className="h-3.5 w-3.5" /> Administration
           </div>
-          <h1 className="font-editorial text-3xl font-semibold text-[#30242A] sm:text-4xl">{heading}</h1>
+          <h1 className="font-editorial text-3xl font-semibold leading-tight text-[#30242A] sm:text-4xl">
+            {heading}
+          </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#81767A]">
-            A live operational view of member growth, profile quality, safety reports, and platform policy.
+            {sectionDescription}
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void loadData()}
-          disabled={loading}
-          className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border border-[#E8E0D6] bg-white px-4 text-sm font-medium text-[#55474D] hover:bg-[#FBF9F6] disabled:opacity-60 sm:self-auto"
+          onClick={() => void loadData(true)}
+          disabled={showHeaderRefreshState}
+          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-[#762F43] px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#642739] disabled:cursor-wait disabled:opacity-60 sm:w-auto sm:self-auto"
         >
-          <Activity className={`h-4 w-4 ${loading ? 'animate-pulse' : ''}`} />
-          Refresh data
+          <RefreshCw className={`h-4 w-4 ${showHeaderRefreshState ? 'animate-spin' : ''}`} />
+          {showHeaderRefreshState ? 'Updating data' : 'Refresh data'}
         </button>
       </header>
 
-      <nav aria-label="Administration" className="flex gap-2 overflow-x-auto pb-1">
-        {navItems.map(({ section: itemSection, label, icon: Icon }) => (
-          <NavLink
-            key={itemSection}
-            end={itemSection === 'overview'}
-            to={itemSection === 'overview' ? '/admin' : `/admin/${itemSection}`}
-            className={({ isActive }) =>
-              `inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
-                isActive
-                  ? 'bg-[#762F43] text-white'
-                  : 'border border-[#E8E0D6] bg-white text-[#65585D] hover:bg-[#FBF9F6]'
-              }`
-            }
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[220px_minmax(0,1fr)] xl:gap-8">
+        <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+          <nav
+            aria-label="Administration"
+            className="no-scrollbar flex gap-2 overflow-x-auto pb-1 lg:block lg:space-y-1 lg:overflow-visible lg:rounded-2xl lg:border lg:border-[#E8E0D6] lg:bg-white lg:p-2 lg:shadow-sm"
           >
-            <Icon className="h-4 w-4" />
-            {label}
-          </NavLink>
-        ))}
-      </nav>
+            <p className="hidden px-3 pb-2 pt-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A8E92] lg:block">
+              Workspace
+            </p>
+            {navItems.map(({ section: itemSection, label, shortLabel, icon: Icon }) => (
+              <NavLink
+                key={itemSection}
+                end={itemSection === 'overview'}
+                to={itemSection === 'overview' ? '/admin' : `/admin/${itemSection}`}
+                className={({ isActive }) =>
+                  `inline-flex min-h-11 shrink-0 items-center gap-2.5 rounded-xl border px-3 text-xs font-semibold transition-colors lg:flex lg:min-h-12 lg:w-full lg:px-3 lg:text-sm ${isActive
+                    ? 'border-[#762F43] bg-[#762F43] text-white shadow-sm'
+                    : 'border-[#E8E0D6] bg-white text-[#65585D] hover:border-[#D7C8BE] hover:bg-[#FBF9F6] lg:border-transparent lg:bg-transparent lg:hover:border-transparent'
+                  }`
+                }
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="lg:hidden">{shortLabel}</span>
+                <span className="hidden lg:inline">{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-3 rounded-2xl border border-[#EACACA] bg-[#FFF5F4] p-4 text-sm text-[#8D3434]">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">{error.includes('Administrator access') ? 'Access restricted' : 'Could not complete request'}</p>
-            <p className="mt-1 leading-relaxed">{error}</p>
-            {error.includes('Administrator access') && (
-              <p className="mt-2 text-xs">Ask an administrator to add your verified phone number to the server's ADMIN_PHONES setting.</p>
-            )}
-          </div>
-          <button type="button" aria-label="Dismiss error" onClick={() => setError('')} className="rounded p-1 hover:bg-[#FBE8E6]">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-[#81767A]">
-          <LoaderCircle className="h-5 w-5 animate-spin text-[#762F43]" />
-          Loading live administration data…
-        </div>
-      ) : (
-        <>
-          {section === 'overview' && (
-            <OverviewSection
-              overview={overview}
-              metrics={currentMetrics}
-              profiles={profiles}
-              reports={reports}
-            />
+        <section className="min-w-0 space-y-5">
+          {error && (
+            <div role="alert" className="flex items-start gap-3 rounded-2xl border border-[#EACACA] bg-[#FFF5F4] p-4 text-sm text-[#8D3434]">
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{error.includes('Administrator access') ? 'Access restricted' : 'Could not complete request'}</p>
+                <p className="mt-1 leading-relaxed">{error}</p>
+                {/* {error.includes('Administrator access') && (
+                  <p className="mt-2 text-xs">Ask an administrator to add your verified phone number to the server's ADMIN_PHONES setting.</p>
+                )} */}
+              </div>
+              <button type="button" aria-label="Dismiss error" onClick={() => setError('')} className="rounded p-1 hover:bg-[#FBE8E6]">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           )}
-          {section === 'profiles' && (
-            <ProfilesSection
-              profiles={profiles}
-              search={search}
-              onSearch={setSearch}
-              status={profileStatus}
-              onStatus={setProfileStatus}
-              notes={notes}
-              onNote={(id, value) => setNotes((current) => ({ ...current, [id]: value }))}
-              busyId={busyId}
-              onReview={(profile, status) =>
-                void runAction(
-                  profile.id,
-                  () => adminApi.reviewProfile(profile.id, status, notes[profile.id]),
-                  status === 'approved' ? `${profile.code} approved` : `${profile.code} returned for changes`
-                )
-              }
-              onSuspend={(profile, note) =>
-                void runAction(
-                  profile.user_id,
-                  () =>
-                    adminApi.setSuspended(
+
+          {loading && section !== 'profiles' && section !== 'reports' ? (
+            <AdminWorkspaceSkeleton />
+          ) : (
+            <>
+              {section === 'overview' && (
+                <OverviewSection
+                  overview={overview}
+                  metrics={currentMetrics}
+                  profiles={profiles}
+                  reports={reports}
+                />
+              )}
+              {section === 'profiles' && (
+                <ProfilesSection
+                  profiles={profiles}
+                  loading={loading}
+                  search={search}
+                  onSearch={setSearch}
+                  status={profileStatus}
+                  onStatus={setProfileStatus}
+                  notes={notes}
+                  onNote={(id, value) => setNotes((current) => ({ ...current, [id]: value }))}
+                  busyId={busyId}
+                  onReview={(profile, status) =>
+                    void runAction(
+                      profile.id,
+                      () => adminApi.reviewProfile(profile.id, status, notes[profile.id]),
+                      status === 'approved' ? `${profile.code} approved` : `${profile.code} returned for changes`
+                    )
+                  }
+                  onSuspend={(profile, note) =>
+                    void runAction(
                       profile.user_id,
-                      !profile.suspended,
-                      profile.suspended ? undefined : note
-                    ),
-                  profile.suspended ? 'Member reinstated' : 'Member suspended'
-                )
-              }
-              onRefresh={() => void loadData()}
-            />
+                      () =>
+                        adminApi.setSuspended(
+                          profile.user_id,
+                          !profile.suspended,
+                          profile.suspended ? undefined : note
+                        ),
+                      profile.suspended ? 'Member reinstated' : 'Member suspended'
+                    )
+                  }
+                  onRefresh={() => void loadData(true, search.trim())}
+                />
+              )}
+              {section === 'reports' && (
+                <ReportsSection
+                  reports={reports}
+                  loading={loading}
+                  status={reportStatus}
+                  onStatus={setReportStatus}
+                  notes={notes}
+                  onNote={(id, value) => setNotes((current) => ({ ...current, [id]: value }))}
+                  busyId={busyId}
+                  onDecision={(report, status) =>
+                    void runAction(
+                      report.id,
+                      () => adminApi.decideReport(report.id, status, notes[report.id]),
+                      status === 'resolved' ? 'Report marked resolved' : 'Report dismissed'
+                    )
+                  }
+                />
+              )}
+              {section === 'settings' && (
+                <SettingsSection
+                  settings={settings}
+                  busyId={busyId}
+                  onToggle={(key, value) =>
+                    void runAction(
+                      key,
+                      async () => {
+                        await adminApi.updateSetting(key, value);
+                        setSettings((current) => ({ ...current, [key]: value }));
+                      },
+                      'Platform policy updated'
+                    )
+                  }
+                />
+              )}
+              {section === 'audit' && <AuditSection records={audit} />}
+            </>
           )}
-          {section === 'reports' && (
-            <ReportsSection
-              reports={reports}
-              status={reportStatus}
-              onStatus={setReportStatus}
-              notes={notes}
-              onNote={(id, value) => setNotes((current) => ({ ...current, [id]: value }))}
-              busyId={busyId}
-              onDecision={(report, status) =>
-                void runAction(
-                  report.id,
-                  () => adminApi.decideReport(report.id, status, notes[report.id]),
-                  status === 'resolved' ? 'Report marked resolved' : 'Report dismissed'
-                )
-              }
-            />
-          )}
-          {section === 'settings' && (
-            <SettingsSection
-              settings={settings}
-              busyId={busyId}
-              onToggle={(key, value) =>
-                void runAction(
-                  key,
-                  async () => {
-                    await adminApi.updateSetting(key, value);
-                    setSettings((current) => ({ ...current, [key]: value }));
-                  },
-                  'Platform policy updated'
-                )
-              }
-            />
-          )}
-          {section === 'audit' && <AuditSection records={audit} />}
-        </>
-      )}
+        </section>
+      </div>
     </div>
   );
 };
@@ -545,6 +660,7 @@ const PolicyPill: React.FC<{ icon: typeof Compass; label: string; value: string;
 
 const ProfilesSection: React.FC<{
   profiles: AdminProfile[];
+  loading: boolean;
   search: string;
   onSearch: (value: string) => void;
   status: ProfileStatus;
@@ -555,9 +671,10 @@ const ProfilesSection: React.FC<{
   onReview: (profile: AdminProfile, status: 'approved' | 'rejected') => void;
   onSuspend: (profile: AdminProfile, note?: string) => void;
   onRefresh: () => void;
-}> = ({ profiles, search, onSearch, status, onStatus, notes, onNote, busyId, onReview, onSuspend, onRefresh }) => (
+}> = ({ profiles, loading, search, onSearch, status, onStatus, notes, onNote, busyId, onReview, onSuspend, onRefresh }) => (
   <ProfilesReviewPanel
     profiles={profiles}
+    loading={loading}
     search={search}
     onSearch={onSearch}
     status={status}
@@ -573,6 +690,7 @@ const ProfilesSection: React.FC<{
 
 const ProfilesReviewPanel: React.FC<{
   profiles: AdminProfile[];
+  loading: boolean;
   search: string;
   onSearch: (value: string) => void;
   status: ProfileStatus;
@@ -583,7 +701,7 @@ const ProfilesReviewPanel: React.FC<{
   onReview: (profile: AdminProfile, status: 'approved' | 'rejected') => void;
   onSuspend: (profile: AdminProfile, note?: string) => void;
   onRefresh: () => void;
-}> = ({ profiles, search, onSearch, status, onStatus, notes, onNote, busyId, onReview, onSuspend, onRefresh }) => {
+}> = ({ profiles, loading, search, onSearch, status, onStatus, notes, onNote, busyId, onReview, onSuspend, onRefresh }) => {
   const [openProfileId, setOpenProfileId] = useState('');
   const [details, setDetails] = useState<Record<string, AdminReviewDetails>>({});
   const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
@@ -594,17 +712,25 @@ const ProfilesReviewPanel: React.FC<{
   const canReject = Boolean(selectedProfile && selectedProfile.review_status !== 'rejected');
   const canSuspend = Boolean(
     selectedProfile &&
-      !selectedProfile.suspended &&
-      selectedProfile.review_status !== 'rejected'
+    !selectedProfile.suspended &&
+    selectedProfile.review_status !== 'rejected'
   );
   const canReinstate = Boolean(selectedProfile?.suspended);
   const actionNote = selectedProfile ? (notes[selectedProfile.id] ?? '').trim() : '';
 
   const loadReviewDetails = async (profile: AdminProfile) => {
     setDetailErrors((current) => ({ ...current, [profile.id]: '' }));
-    setLoadingDetailsId(profile.id);
+    const cacheKey = `profile-details:${profile.id}`;
+    const cachedDetails = readAdminCache<AdminReviewDetails>(cacheKey);
+    if (cachedDetails) {
+      setDetails((current) => ({ ...current, [profile.id]: cachedDetails }));
+    }
+    if (!cachedDetails) setLoadingDetailsId(profile.id);
     try {
-      const data = await adminApi.getProfileReviewDetails(profile.id);
+      const data = await requestAdminCache(
+        cacheKey,
+        () => adminApi.getProfileReviewDetails(profile.id)
+      );
       setDetails((current) => ({ ...current, [profile.id]: data }));
     } catch (caught) {
       const message =
@@ -613,7 +739,7 @@ const ProfilesReviewPanel: React.FC<{
           : 'Unable to load full biodata. Please try again.';
       setDetailErrors((current) => ({ ...current, [profile.id]: message }));
     } finally {
-      setLoadingDetailsId('');
+      setLoadingDetailsId((current) => (current === profile.id ? '' : current));
     }
   };
 
@@ -660,17 +786,18 @@ const ProfilesReviewPanel: React.FC<{
           </div>
         </div>
         <div className="space-y-3">
-          {profiles.length ? profiles.map((profile) => (
+          {loading ? (
+            <AdminListSkeleton label="Loading biodata profiles" />
+          ) : profiles.length ? profiles.map((profile) => (
             <div key={profile.id} className="rounded-2xl border border-[#F0EBE5] p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-semibold text-[#30242A]">{profile.name}</h3>
                     <span className="rounded-full bg-[#F7F1EB] px-2 py-0.5 text-[11px] font-semibold text-[#65585D]">{profile.code}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                      profile.review_status === 'approved' ? 'bg-[#EFF5EF] text-[#477252]' :
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${profile.review_status === 'approved' ? 'bg-[#EFF5EF] text-[#477252]' :
                         profile.review_status === 'rejected' ? 'bg-[#FFF0EF] text-[#9B4141]' : 'bg-[#FAF2E3] text-[#9A6B18]'
-                    }`}>{humanize(profile.review_status)}</span>
+                      }`}>{humanize(profile.review_status)}</span>
                     {profile.suspended && <span className="rounded-full bg-[#FFF0EF] px-2 py-0.5 text-[11px] font-semibold text-[#9B4141]">Suspended</span>}
                   </div>
                   <p className="mt-1 text-sm text-[#65585D]">{profile.phone} · {humanize(profile.gender)} · {humanize(profile.division)}</p>
@@ -705,9 +832,9 @@ const ProfilesReviewPanel: React.FC<{
         size="xl"
         footer={
           selectedProfile &&
-          selectedDetails &&
-          loadingDetailsId !== selectedProfile.id &&
-          !detailErrors[selectedProfile.id] ? (
+            selectedDetails &&
+            loadingDetailsId !== selectedProfile.id &&
+            !detailErrors[selectedProfile.id] ? (
             <div className="flex w-full flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-[#81767A]">Your profile view is recorded for moderation.</span>
               <div className="flex flex-wrap justify-end gap-2">
@@ -766,10 +893,7 @@ const ProfilesReviewPanel: React.FC<{
         }
       >
         {selectedProfile && loadingDetailsId === selectedProfile.id ? (
-          <div className="flex min-h-48 items-center justify-center gap-3 text-sm text-[#81767A]">
-            <LoaderCircle className="h-5 w-5 animate-spin text-[#762F43]" />
-            Loading complete member biodata…
-          </div>
+          <BiodataReviewSkeleton />
         ) : selectedProfile && detailErrors[selectedProfile.id] ? (
           <div role="alert" className="flex flex-col items-center gap-3 py-10 text-center">
             <p className="text-sm text-[#8D3434]">{detailErrors[selectedProfile.id]}</p>
@@ -823,6 +947,34 @@ function formatDetailValue(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return String(value);
 }
+
+const BiodataReviewSkeleton: React.FC = () => (
+  <div role="status" aria-label="Loading complete member biodata" className="space-y-5">
+    <span className="sr-only">Loading complete member biodata…</span>
+    <div className="flex flex-col gap-3 rounded-2xl bg-[#FBF9F6] p-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="w-full space-y-3">
+        <Skeleton className="h-5 w-56 max-w-full" />
+        <Skeleton className="h-3 w-44 max-w-full" />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Skeleton className="h-6 w-28 rounded-full" />
+        <Skeleton className="h-6 w-32 rounded-full" />
+      </div>
+    </div>
+    <div className="flex gap-3">
+      <Skeleton className="h-36 w-28 shrink-0 rounded-xl" />
+      <Skeleton className="h-36 w-28 shrink-0 rounded-xl" />
+    </div>
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: 12 }, (_, index) => (
+        <div key={index} className="space-y-2">
+          <Skeleton className="h-3 w-1/2" />
+          <Skeleton className="h-4 w-full" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 const ReviewDetails: React.FC<{ details: AdminReviewDetails }> = ({ details }) => {
   const fields: Array<{ label: string; value: unknown }> = [
@@ -919,13 +1071,14 @@ const ReviewDetails: React.FC<{ details: AdminReviewDetails }> = ({ details }) =
 
 const ReportsSection: React.FC<{
   reports: AdminReport[];
+  loading: boolean;
   status: string;
   onStatus: (value: string) => void;
   notes: Record<string, string>;
   onNote: (id: string, value: string) => void;
   busyId: string;
   onDecision: (report: AdminReport, status: 'resolved' | 'dismissed') => void;
-}> = ({ reports, status, onStatus, notes, onNote, busyId, onDecision }) => (
+}> = ({ reports, loading, status, onStatus, notes, onNote, busyId, onDecision }) => (
   <Card>
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -940,7 +1093,9 @@ const ReportsSection: React.FC<{
       </select>
     </div>
     <div className="space-y-3">
-      {reports.length ? reports.map((report) => (
+      {loading ? (
+        <AdminListSkeleton label="Loading safety reports" />
+      ) : reports.length ? reports.map((report) => (
         <article key={report.id} className="rounded-2xl border border-[#F0EBE5] p-4">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
             <div>
@@ -971,6 +1126,30 @@ const ReportsSection: React.FC<{
       )) : <EmptyState title="No reports in this view" description="New member safety reports will appear here." />}
     </div>
   </Card>
+);
+
+const AdminListSkeleton: React.FC<{ label: string }> = ({ label }) => (
+  <div role="status" aria-label={label} className="space-y-3">
+    <span className="sr-only">{label}…</span>
+    {[0, 1, 2].map((row) => (
+      <div
+        key={row}
+        aria-hidden="true"
+        className="rounded-2xl border border-[#F0EBE5] p-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex gap-2">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-4 w-16 rounded-full bg-[#F7F1EB]" />
+            </div>
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+          <Skeleton className="h-9 w-24 shrink-0 rounded-xl bg-[#F7F1EB]" />
+        </div>
+      </div>
+    ))}
+  </div>
 );
 
 const SettingsSection: React.FC<{

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, Shield } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Shield } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppState } from '../../services/AppStateContext';
 import { NikahLogo } from '../../components/shared/NikahLogo';
@@ -30,6 +30,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   const [phoneError, setPhoneError] = useState('');
   const [devOtpCode, setDevOtpCode] = useState<string>('123456');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDemoLogin, setIsDemoLogin] = useState(false);
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
 
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
   const [otpError, setOtpError] = useState('');
@@ -132,31 +134,34 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
   };
 
   const handleResendOtp = async () => {
-    if (apiConnected) {
-      const cleaned = cleanDigits(phoneDigits);
-      try {
+    setIsResendingOtp(true);
+    try {
+      if (apiConnected) {
+        const cleaned = cleanDigits(phoneDigits);
         const res = await requestOtp(`+880${cleaned}`);
         if (res.demoCode) {
           setDevOtpCode(res.demoCode);
         }
         showToast(t.auth.resendSent, 'info');
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : t.auth.resendSent, 'error');
+        return;
       }
-      return;
+      showToast(t.auth.resendSent, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t.auth.resendSent, 'error');
+    } finally {
+      setIsResendingOtp(false);
     }
-    showToast(t.auth.resendSent, 'info');
   };
 
   const handleQuickDemo = async () => {
-    setIsSubmitting(true);
+    setIsDemoLogin(true);
     try {
       await loginAsDemoUser();
       navigate(safeRedirect || '/home');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to sign in.', 'error');
     } finally {
-      setIsSubmitting(false);
+      setIsDemoLogin(false);
     }
   };
 
@@ -172,8 +177,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
         <button
           type="button"
           onClick={() => (step === 'otp' ? setStep('phone') : navigate('/'))}
+          disabled={isSubmitting || isDemoLogin}
           aria-label={t.common.back}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-[#38252F] hover:bg-white transition-colors"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-[#38252F] transition-colors hover:bg-white disabled:opacity-50"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
@@ -196,6 +202,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
 
               <TextInput
                 label={t.auth.phoneLabel}
+                disabled={isSubmitting || isDemoLogin}
                 type="tel"
                 inputMode="numeric"
                 autoComplete="tel-national"
@@ -222,7 +229,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 variant="primary"
                 size="lg"
                 fullWidth
-                disabled={isSubmitting}
+                loading={isSubmitting}
+                disabled={isDemoLogin}
+                aria-busy={isSubmitting}
                 rightIcon={<ArrowRight className="h-4.5 w-4.5" />}
               >
                 {t.auth.sendOtp}
@@ -231,20 +240,23 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
               <div className="space-y-3 border-t border-[#F0EAE1] pt-5 text-center">
                 <button
                   type="button"
+                  disabled={isSubmitting || isDemoLogin}
                   onClick={() =>
                     navigate(mode === 'register' ? '/auth/login' : '/auth/register')
                   }
-                  className="text-sm font-medium text-[#5A4C52] hover:text-[#762F43]"
+                  className="text-sm font-medium text-[#5A4C52] hover:text-[#762F43] disabled:opacity-50"
                 >
                   {mode === 'register' ? t.auth.switchToLogin : t.auth.switchToRegister}
                 </button>
                 <div>
                   <button
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isDemoLogin}
+                    aria-busy={isDemoLogin}
                     onClick={handleQuickDemo}
-                    className="text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#762F43] underline-offset-4 hover:underline disabled:opacity-60"
                   >
+                    {isDemoLogin && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
                     {t.auth.quickDemoLogin}
                   </button>
                 </div>
@@ -272,8 +284,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 </span>
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={fillDemoCode}
-                  className="shrink-0 font-semibold text-[#762F43] underline-offset-2 hover:underline"
+                  className="shrink-0 font-semibold text-[#762F43] underline-offset-2 hover:underline disabled:opacity-50"
                 >
                   {t.auth.otpFillDemo}
                 </button>
@@ -292,9 +305,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                       maxLength={1}
                       aria-label={`Verification digit ${index + 1}`}
                       value={digit}
+                      disabled={isSubmitting}
                       onChange={(e) => handleOtpChange(index, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      className={`tabular-nums h-13 w-full rounded-2xl border bg-[#FAF8F5] text-center text-lg font-bold text-[#30242A] transition-colors focus:border-[#762F43] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762F43]/15 ${
+                      className={`tabular-nums h-13 w-full rounded-2xl border bg-[#FAF8F5] text-center text-lg font-bold text-[#30242A] transition-colors focus:border-[#762F43] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#762F43]/15 disabled:opacity-60 ${
                         otpError ? 'border-[#A63A3A]' : 'border-[#E2D8CE]'
                       }`}
                     />
@@ -312,7 +326,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
                 variant="primary"
                 size="lg"
                 fullWidth
-                disabled={isSubmitting}
+                loading={isSubmitting}
+                aria-busy={isSubmitting}
                 rightIcon={<CheckCircle2 className="h-4.5 w-4.5" />}
               >
                 {t.auth.verifyContinue}
@@ -321,17 +336,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
               <div className="flex items-center justify-between text-xs font-medium text-[#81767A]">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setStep('phone')}
-                  className="hover:text-[#30242A]"
+                  className="hover:text-[#30242A] disabled:opacity-50"
                 >
                   {t.auth.changeNumber}
                 </button>
                 <button
                   type="button"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isResendingOtp}
+                  aria-busy={isResendingOtp}
                   onClick={handleResendOtp}
-                  className="text-[#762F43] hover:underline disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 text-[#762F43] hover:underline disabled:opacity-60"
                 >
+                  {isResendingOtp && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
                   {t.auth.resendCode}
                 </button>
               </div>

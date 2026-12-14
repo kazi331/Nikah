@@ -34,6 +34,7 @@ import {
 } from '../../components/shared/BiodataSectionCard';
 import { ReportProfileModal } from '../../components/shared/ReportBlockModal';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 
 export const BiodataDetailPage: React.FC = () => {
@@ -78,7 +79,31 @@ export const BiodataDetailPage: React.FC = () => {
   if (!profile) {
     if (isLoadingProfile) {
       return (
-        <div className="py-16 text-center text-sm text-[#81767A]">{t.common.loading}</div>
+        <div role="status" aria-label={t.common.loading} className="space-y-5 py-5">
+          <span className="sr-only">{t.common.loading}</span>
+          <Skeleton className="h-10 w-28 rounded-full" />
+          <div className="grid gap-5 lg:grid-cols-[minmax(260px,0.8fr)_1.2fr]">
+            <Skeleton className="aspect-[4/5] w-full rounded-3xl" />
+            <div className="space-y-5">
+              <div className="space-y-3 rounded-3xl border border-[#E8E0D6] bg-white p-5">
+                <Skeleton className="h-7 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="mt-4 h-20 w-full" />
+                <div className="flex gap-2">
+                  <Skeleton className="h-10 flex-1 rounded-full" />
+                  <Skeleton className="h-10 w-12 rounded-full" />
+                </div>
+              </div>
+              {Array.from({ length: 3 }, (_, index) => (
+                <div key={index} className="space-y-3 rounded-3xl border border-[#E8E0D6] bg-white p-5">
+                  <Skeleton className="h-5 w-1/3" />
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-5/6" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       );
     }
     return (
